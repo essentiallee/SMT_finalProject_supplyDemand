@@ -28,9 +28,10 @@
     document.getElementById('toggle-results').setAttribute('aria-pressed',String(!rh));
     document.getElementById('scene-focus').setAttribute('aria-pressed',String(lh&&rh));
     document.getElementById('scene-focus').textContent=lh&&rh?'Show panels':'Focus view';
+    requestAnimationFrame(()=>{if(typeof layoutScene==='function')layoutScene();});
   }
-  document.getElementById('toggle-policies').onclick=()=>{document.body.classList.toggle('scene-hide-left');syncPanels();};
-  document.getElementById('toggle-results').onclick=()=>{document.body.classList.toggle('scene-hide-right');syncPanels();};
+  document.getElementById('toggle-policies').onclick=()=>{document.body.classList.toggle('scene-hide-left');if(innerWidth<700&&!document.body.classList.contains('scene-hide-left'))document.body.classList.add('scene-hide-right');syncPanels();};
+  document.getElementById('toggle-results').onclick=()=>{document.body.classList.toggle('scene-hide-right');if(innerWidth<700&&!document.body.classList.contains('scene-hide-right'))document.body.classList.add('scene-hide-left');syncPanels();};
   document.getElementById('scene-focus').onclick=()=>{
     if(document.body.classList.contains('scene-hide-left')&&document.body.classList.contains('scene-hide-right')){
       document.body.classList.toggle('scene-hide-left',focusRestore?.left??false);
@@ -40,8 +41,18 @@
       document.body.classList.add('scene-hide-left','scene-hide-right');
     }syncPanels();
   };
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.body.classList.remove('scene-hide-left','scene-hide-right');syncPanels();}});
+  // Escape dismisses transient inspectors/popovers; it must not unexpectedly
+  // reopen both side panels (which cover one another on narrow screens).
   syncPanels();
+  const compareButton=document.createElement('button');compareButton.id='compare-scenes';compareButton.textContent='Compare';compareButton.setAttribute('aria-pressed','false');
+  mount.querySelector('.model-toolbar').prepend(compareButton);
+  const comparisonLabels=document.createElement('div');comparisonLabels.className='comparison-labels';comparisonLabels.hidden=true;comparisonLabels.innerHTML='<span>No policy</span><span>Your scenario</span>';mount.append(comparisonLabels);
+  const ghost=document.createElement('section');ghost.className='building-ghost';ghost.hidden=true;ghost.setAttribute('aria-label','Selected building households');mount.append(ghost);
+  let comparing=false,selectedSide='scenario',comparisonPanels=null;
+  compareButton.onclick=()=>{comparing=!comparing;compareButton.setAttribute('aria-pressed',String(comparing));compareButton.textContent=comparing?'Single view':'Compare';comparisonLabels.hidden=!comparing;document.body.classList.toggle('is-comparing',comparing);document.getElementById('geometry-baseline').disabled=comparing;
+    if(comparing){comparisonPanels={left:document.body.classList.contains('scene-hide-left'),right:document.body.classList.contains('scene-hide-right')};document.body.classList.add('scene-hide-left','scene-hide-right');}
+    else if(comparisonPanels){document.body.classList.toggle('scene-hide-left',comparisonPanels.left);document.body.classList.toggle('scene-hide-right',comparisonPanels.right);}
+    syncPanels();draw();};
   const canvas = document.getElementById('neighborhood-canvas'), ctx = canvas.getContext('2d');
   const inspector = mount.querySelector('.model-inspector');
   let colorMode="opportunity";
@@ -51,13 +62,44 @@
   const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
   const spatialKeys=['height','coverage','lots','far','density'];
   const baseMetrics = SpatialModel.measure(SpatialModel.build());
+  const toolbar=mount.querySelector('.model-toolbar');
+  function layoutScene(){
+    const height=toolbar.getBoundingClientRect().height;
+    mount.style.setProperty('--toolbar-height',`${height}px`);
+    document.documentElement.style.setProperty('--panel-bottom',`${height+62}px`);
+    draw();
+  }
+  new ResizeObserver(layoutScene).observe(toolbar);
+  new ResizeObserver(()=>requestAnimationFrame(draw)).observe(dataDock);
+  if(innerWidth<700){document.body.classList.add('scene-hide-left','scene-hide-right');syncPanels();}
+  for(const popup of mount.querySelectorAll('.model-notes,.scene-stats')){
+    popup.addEventListener('toggle',()=>{if(popup.open){for(const other of mount.querySelectorAll('.model-notes,.scene-stats'))if(other!==popup)other.open=false;ghost.hidden=true;selected=null;}});
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const p of mount.querySelectorAll('.model-notes,.scene-stats'))p.open=false;}});
   function draw() {
+    const box=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+    canvas.width=Math.round(box.width*dpr);canvas.height=Math.round(box.height*dpr);
+    const allHits=[],allPoints=[],top=innerWidth<700?105:155;
+    const dockBox=dataDock.getBoundingClientRect();
+    const height=Math.max(120,(dockBox.height?dockBox.top:toolbar.getBoundingClientRect().top)-top-12);
+    const l=left.getBoundingClientRect(),r=right.getBoundingClientRect();
+    const start=!comparing&&l.width&&innerWidth>=1100?l.right+12:0;
+    const end=!comparing&&r.width&&innerWidth>=1100?r.left-12:box.width;
+    for(const [base,offset,width] of comparing?[[true,0,box.width/2],[false,box.width/2,box.width/2]]:[[baseline,start,Math.max(160,end-start)]]){
+      ctx.save();ctx.setTransform(dpr,0,0,dpr,offset*dpr,top*dpr);ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
+      drawScene(base,width,height);
+      allHits.push(...hits.map(f=>({...f,side:base?'baseline':'scenario',points:f.points.map(p=>[p[0]+offset,p[1]+top])})));
+      allPoints.push(...pointHits.map(p=>({...p,px:p.px+offset,py:p.py+top})));
+      ctx.restore();
+    }
+    hits=allHits;pointHits=allPoints;
+    inspector.hidden=true;
+    renderGhost();
+  }
+  function drawScene(baseline,W,H) {
     if(sceneFrame!==null){cancelAnimationFrame(sceneFrame);sceneFrame=null;}
 
-    const box = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(box.width * dpr); canvas.height = Math.round(box.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const W = box.width, H = box.height, scale = Math.max(.02, Math.min(W / 760, H / (cloud ? 690 : 460))) * zoom;
+    const scale = Math.max(.02, Math.min(W / 850, H / (cloud ? 690 : 460))) * zoom;
     const co = Math.cos(angle), si = Math.sin(angle);
     const project = (x, y, z = 0) => { x -= 290; y -= 240; return [W / 2 + (x * co - y * si) * scale, (cloud ? H * .65 : H * .54) + (x * si + y * co) * .48 * scale - z * scale]; };
     hits = []; pointHits=[];
@@ -72,7 +114,7 @@
     const snapshot=snapshots?.[baseline?'baseline':'scenario'];
     const colorPolicies=baseline?{}:policies;
     const targetBuildings=SpatialModel.build(colorPolicies);
-    const elapsed=motionPreference.matches?1:Math.min(1,(performance.now()-transitionStart)/320);
+    const elapsed=comparing||motionPreference.matches?1:Math.min(1,(performance.now()-transitionStart)/320);
     const eased=1-(1-elapsed)**3;
     const bs=targetBuildings.map(b=>{
       const from=transitionFrom.get(b.id);
@@ -167,10 +209,39 @@
   const inside = (p,vs) => { let yes=false;for(let i=0,j=vs.length-1;i<vs.length;j=i++){const a=vs[i],b=vs[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])yes=!yes;}return yes; };
   canvas.onpointerup = e => { if(drag&&!drag.moved){const r=canvas.getBoundingClientRect(); const px=e.clientX-r.left,py=e.clientY-r.top;
       const point=[...pointHits].reverse().find(p=>Math.hypot(p.px-px,p.py-py)<7);
-      selected=[...hits].reverse().find(f=>inside([px,py],f.points))?.b.id??null;draw();
-      if(point){inspector.hidden=false;inspector.innerHTML=`<b>${point.cohort==='original'?'ORIGINAL':'NEW'} HOUSEHOLD</b><br>${point.ami.toFixed(1)}% reference AMI<br>$${Math.round(point.income).toLocaleString()} annual income<br>Illustrative location · band ${point.band+1}`;}}drag=null; };
+      const picked=[...hits].reverse().find(f=>inside([px,py],f.points));selected=picked?.b.id??null;selectedSide=picked?.side??'scenario';if(selected)for(const p of mount.querySelectorAll('.model-notes,.scene-stats'))p.open=false;draw();if(selected)document.getElementById('close-ghost')?.focus({preventScroll:true});}drag=null; };
   canvas.onpointercancel = canvas.onlostpointercapture = ()=>{drag=null;};
   canvas.addEventListener('wheel',e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001));},{passive:false});
   canvas.onkeydown = e => { if(['ArrowLeft','ArrowRight','+','-'].includes(e.key)){e.preventDefault();if(e.key.startsWith('Arrow'))rotate(e.key==='ArrowLeft'?-.15:.15);else magnify(e.key==='+'?1.1:1/1.1);} };
   new ResizeObserver(draw).observe(canvas); draw();
+  function renderGhost(){
+    if(!selected||!snapshots){ghost.hidden=true;return;}
+    ghost.hidden=false;
+    const side=baseline&&!comparing?'baseline':selectedSide;
+    const sourceBuildings=SpatialModel.build(side==='baseline'?{}:policies);
+    const source=sourceBuildings.find(b=>b.id===selected);
+    if(!source){selected=null;ghost.hidden=true;return;}
+    const views=comparing?['baseline','scenario']:[side];
+    ghost.innerHTML=`<header><b>BUILDING ${selected}</b><button id="close-ghost" aria-label="Close building inspection">×</button></header><div class="ghost-views">${views.map(s=>{
+      const buildings=SpatialModel.build(s==='baseline'?{}:policies);
+      // Match the geographic extent of the selected parcel, even after lot merging.
+      const [block,row,start]=source.id.split('-'),first=Number(start);
+      const matched=buildings.filter(b=>{const [bb,rr,cc]=b.id.split('-');return bb===block&&rr===row&&Number(cc)<first+source.count&&Number(cc)+b.count>first;});
+      const points=TenantPoints.points(snapshots[s],buildings,HousingModel.metadata).filter(p=>matched.some(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.d));
+      const original=points.filter(p=>p.cohort==='original').reduce((n,p)=>n+p.weight,0),newcomers=points.filter(p=>p.cohort==='new').reduce((n,p)=>n+p.weight,0);
+      return `<div class="ghost-view" data-side="${s}"><h3>${s==='baseline'?'No policy':'Your scenario'} · Year ${snapshots[s].year.toFixed(1)}</h3>${matched.map(b=>{const members=points.filter(p=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.d);return ghostSVG(b,members);}).join('')}<div class="ghost-counts"><span class="original-key">${original.toFixed(1)} original</span><span class="new-key">${newcomers.toFixed(1)} newcomers</span></div>${matched.length>1?'<p>Matching original lots shown as separate buildings.</p>':''}</div>`;
+    }).join('')}</div><p class="ghost-note">Lime = original households · blue = newcomers.<br>One block = one household; a faded block is fractional. Illustrative allocation, not measured building occupancy. Empty space does not represent vacancy.</p>`;
+    document.getElementById('close-ghost').onclick=()=>{selected=null;ghost.hidden=true;draw();canvas.focus();};
+  }
+  function ghostSVG(b,points){
+    const W=b.w,D=b.d,H=b.h,cols=Math.max(1,Math.ceil(Math.sqrt(points.length*W/D))),rows=Math.max(1,Math.ceil(points.length/cols));
+    const cells=points.map((p,i)=>({x:(i%cols+.15)*W/cols,y:(Math.floor(i/cols)+.15)*D/rows,z:H*.12,w:W/cols*.7,d:D/rows*.7,h:H*.5,p}));
+    const extent=(W+D)*.72,scale=Math.min(220/Math.max(extent,1),200/(H+(W+D)*.35));
+    const project=(x,y,z)=>[130+(x-y-(W-D)/2)*.72*scale,225+((x+y-(W+D))*.35-z)*scale];
+    const poly=(vs,fill,opacity=1)=>`<polygon points="${vs.map(v=>project(...v).join(',')).join(' ')}" fill="${fill}" fill-opacity="${opacity}" stroke="#647687" stroke-width=".7"/>`;
+    const box=(x,y,z,w,d,h,color,opacity)=>poly([[x,y+d,z],[x+w,y+d,z],[x+w,y+d,z+h],[x,y+d,z+h]],color,opacity)+poly([[x+w,y,z],[x+w,y+d,z],[x+w,y+d,z+h],[x+w,y,z+h]],color,opacity)+poly([[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]],color,opacity);
+    const edges=[[[0,0,0],[W,0,0],[W,D,0],[0,D,0],[0,0,0]],[[0,0,H],[W,0,H],[W,D,H],[0,D,H],[0,0,H]],...[[0,0],[W,0],[W,D],[0,D]].map(([x,y])=>[[x,y,0],[x,y,H]])];
+    return `<svg viewBox="0 0 260 250" role="img" aria-label="Ghosted parcel ${b.id} with household blocks"><title>Parcel ${b.id}: ${b.floors} floors, ${b.h} meters</title>${box(0,0,0,W,D,H,'#d6e1ea',.12)}${cells.sort((a,b)=>a.x+a.y-b.x-b.y).map(c=>box(c.x,c.y,c.z,c.w,c.d,c.h,c.p.cohort==='original'?'#b2ef35':'#368bfa',c.p.weight*.9)).join('')}${edges.map(vs=>`<polyline points="${vs.map(v=>project(...v).join(',')).join(' ')}" fill="none" stroke="#6d8193" stroke-width="1.2"/>`).join('')}<text x="130" y="245" text-anchor="middle" font-size="11" fill="#536473">${b.id} · ${b.floors} floors · ${b.h} m</text></svg>`;
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected){selected=null;draw();}});
 })();

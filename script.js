@@ -24,6 +24,9 @@ let finishDrag = null;
 // Animate the entire outline and its contents as one panel. Interrupted clicks
 // reverse from the current height rather than queueing another animation.
 function setupDisclosure(details) {
+  // Floating popovers have absolutely positioned content; animating their
+  // summary height clips the popup and produces an incorrect open height.
+  if (details.matches('.model-notes, .scene-stats')) return;
   const summary = details.querySelector('summary');
   let animation = null;
   let expanded = details.open;

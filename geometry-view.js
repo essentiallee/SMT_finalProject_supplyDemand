@@ -1,13 +1,16 @@
 (function () {
   'use strict';
   const mount = document.getElementById('model-mount');
-  mount.innerHTML = `<div class="model-heading"><h1>A NEIGHBORHOOD OF POSSIBILITIES</h1><p>25 fictional blocks / 500 original lots<br>Spatial capacity, not a development forecast.</p></div>
+  mount.innerHTML = `<div class="model-heading"><h1>A NEIGHBORHOOD OF POSSIBILITIES</h1><p>9 fictional blocks / 180 original lots<br>Spatial capacity, not a development forecast.</p></div>
     <div class="building-color-control"><label for="building-color">BUILDING COLOR</label><select id="building-color"><option value="opportunity">Development opportunity</option><option value="affordable">Affordable housing density</option></select><div class="building-color-ramp"></div><div class="building-color-labels"><span id="building-color-low">0%</span><span id="building-color-high">100%</span></div><p id="building-color-description"></p></div><div class="model-toolbar"><button id="tenant-mode" aria-pressed="false">AMI cloud</button><button id="scene-play" type="button" aria-label="Play simulation" aria-pressed="false" aria-controls="timeline">▶ Play</button><button id="tenant-original" aria-pressed="true">Original</button><button id="tenant-new" aria-pressed="true">New</button><button id="geometry-baseline" aria-pressed="false">View baseline</button><button id="rotate-left" aria-label="Rotate left">↶</button><button id="rotate-right" aria-label="Rotate right">↷</button><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset-view">Reset view</button><span id="spatial-live-status" role="status" style="font-size:10px;align-self:center;padding:4px 8px">Live scenario</span></div>
     <div class="tenant-legend"><span class="original-key">● Original tenants</span><span class="new-key">● New tenants</span><span>1 point = 1 household · partial points fade</span></div><div class="tenant-summary" aria-label="Live scenario summary" aria-live="off"></div><canvas id="neighborhood-canvas" tabindex="0" aria-label="Fictional neighborhood. Drag or use left and right arrow keys to rotate. Scroll or use plus and minus to zoom."></canvas>
     <div class="model-inspector" hidden></div><details class="scene-stats"><summary>Spatial statistics</summary><div class="model-stats" aria-label="Spatial results"></div></details>
     <p class="model-caption">Drag to rotate · Scroll to zoom · Click a building<br><span id="geometry-status">Scenario / baseline spatial rules</span><br>Points follow the household model and year. Spatial controls change illustrative placement; they do not change household outcomes. In AMI view, height = income / inflation-adjusted reference AMI.</p>
-    <details class="model-notes"><summary>Spatial model / assumptions</summary><div class="notes-body"><p>All geometry is synthetic: 5 × 5 blocks, each 100 × 80 m, with twenty 10 × 40 m lots. Streets are 20 m wide; each floor is 3 m tall. This is not a real NYC neighborhood or a zoning-compliance model.</p><p>Baseline: 12-floor height limit, 70% lot coverage, unmerged lots, maximum FAR 8. Coverage sets the footprint. Floors = floor(min(height limit, FAR / coverage fraction) × build-out factor), with a minimum of one floor.</p><p>Each original lot has a fixed illustrative factor of 0.45–0.95. Merged lots average their factors. Merging joins adjacent lots within a block row; any remainder stays as a smaller parcel. Land area is conserved.</p><p>Spatial policies combine simultaneously, not in chain order. Removing a policy restores its baseline parameter. Realized FAR is gross floor area divided by parcel land area, excluding streets. Uncovered land is not necessarily public space.</p><p>Interest, affordable units, density bonus and subsidy affect the separate 20-year household model. Height, coverage, lot merging and FAR affect this geometry only. Geometry does not feed housing-unit counts or rent. The household model includes illustrative construction timing and affordability exits; neither model is a validated forecast.</p></div></details>`;
+    <details class="model-notes"><summary>Spatial model / assumptions</summary><div class="notes-body"><p>All geometry is synthetic: 3 × 3 blocks, each 100 × 80 m, with twenty 10 × 40 m lots. Streets are 20 m wide; each floor is 3 m tall. This is not a real NYC neighborhood or a zoning-compliance model.</p><p>Baseline: 12-floor height limit, 70% lot coverage, unmerged lots, maximum FAR 8. Coverage sets the footprint. Floors = floor(min(height limit, FAR / coverage fraction) × build-out factor), with a minimum of one floor.</p><p>Each original lot has a fixed, seeded illustrative factor of 0.25–0.98. Merged lots average their factors. Merging joins adjacent lots within a block row; any remainder stays as a smaller parcel. Land area is conserved.</p><p>Spatial policies combine simultaneously, not in chain order. Removing a policy restores its baseline parameter. Realized FAR is gross floor area divided by parcel land area, excluding streets. Uncovered land is not necessarily public space.</p><p>Interest, affordable units, density bonus and subsidy affect the separate 20-year household model. Height, coverage, lot merging and FAR affect this geometry only. Geometry does not feed housing-unit counts or rent. The household model includes illustrative construction timing and affordability exits; neither model is a validated forecast.</p></div></details>`;
   const dataDock=document.createElement('div');dataDock.className='scene-data-dock';
+  const colorSelect=mount.querySelector('#building-color');
+  colorSelect.insertAdjacentHTML('afterbegin','<option value="tenants">Tenant mix</option>');
+  colorSelect.value='tenants';
   mount.append(dataDock);
   ['.tenant-legend','.tenant-summary','.building-color-control'].forEach(selector=>dataDock.append(mount.querySelector(selector)));
   const panelControls=document.createElement('nav');
@@ -48,6 +51,31 @@
   mount.querySelector('.model-toolbar').prepend(compareButton);
   const comparisonLabels=document.createElement('div');comparisonLabels.className='comparison-labels';comparisonLabels.hidden=true;comparisonLabels.innerHTML='<span>No policy</span><span>Your scenario</span>';mount.append(comparisonLabels);
   const ghost=document.createElement('section');ghost.className='building-ghost';ghost.hidden=true;ghost.setAttribute('aria-label','Selected building households');mount.append(ghost);
+  const graphButton=document.createElement('button');graphButton.id='toggle-graphs';graphButton.textContent='Graphs';graphButton.setAttribute('aria-expanded','false');graphButton.setAttribute('aria-controls','results-graphs');panelControls.append(graphButton);
+  const graphs=document.createElement('section');graphs.id='results-graphs';graphs.className='results-graphs';graphs.hidden=true;graphs.setAttribute('aria-label','Results bar graphs');
+  graphs.innerHTML='<header><h2>Results at a glance</h2><button id="close-graphs" aria-label="Close graphs">×</button></header><label for="graph-metric">Show</label><select id="graph-metric"><option value="households">Household composition</option><option value="rent">Monthly market rent</option><option value="apartmentPrice">Estimated apartment price</option><option value="retention">Original tenants retained</option><option value="occupancy">Housing occupancy</option><option value="newcomerShare">New tenant share</option><option value="burdened">Rent-burdened households</option><option value="units">Housing supply</option><option value="waiting">Unmet housing demand</option></select><p class="graph-context"></p><div class="graph-content"></div><p class="graph-note">Same-year comparison · illustrative model results. Each chart starts at zero; both scenarios use the same scale.</p>';
+  mount.append(graphs);
+  let graphRestore=null;
+  function toggleGraphs(open){
+    if(open===!graphs.hidden)return;
+    if(open){
+      graphRestore={left:document.body.classList.contains('scene-hide-left'),right:document.body.classList.contains('scene-hide-right'),expanded:left.open};
+      document.body.classList.remove('scene-hide-left','scene-hide-right');left.open=true;
+      selected=null;ghost.hidden=true;
+      for(const p of mount.querySelectorAll('.model-notes,.scene-stats'))p.open=false;
+    }else if(graphRestore){
+      document.body.classList.toggle('scene-hide-left',graphRestore.left);document.body.classList.toggle('scene-hide-right',graphRestore.right);left.open=graphRestore.expanded;
+    }
+    graphs.hidden=!open;document.body.classList.toggle('is-graph-view',open);
+    canvas.inert=open;canvas.setAttribute('aria-hidden',String(open));
+    graphButton.setAttribute('aria-expanded',String(open));graphButton.textContent=open?'Back to 3D':'Graphs';
+    for(const id of ['toggle-policies','toggle-results','scene-focus'])document.getElementById(id).disabled=open;
+    syncPanels();draw();
+    if(open)document.getElementById('graph-metric').focus({preventScroll:true});else graphButton.focus({preventScroll:true});
+  }
+  graphButton.onclick=()=>toggleGraphs(graphs.hidden);
+  document.getElementById('close-graphs').onclick=()=>toggleGraphs(false);
+  document.getElementById('graph-metric').onchange=()=>renderGraphs();
   let comparing=false,selectedSide='scenario',comparisonPanels=null;
   compareButton.onclick=()=>{comparing=!comparing;compareButton.setAttribute('aria-pressed',String(comparing));compareButton.textContent=comparing?'Single view':'Compare';comparisonLabels.hidden=!comparing;document.body.classList.toggle('is-comparing',comparing);document.getElementById('geometry-baseline').disabled=comparing;
     if(comparing){comparisonPanels={left:document.body.classList.contains('scene-hide-left'),right:document.body.classList.contains('scene-hide-right')};document.body.classList.add('scene-hide-left','scene-hide-right');}
@@ -55,7 +83,7 @@
     syncPanels();draw();};
   const canvas = document.getElementById('neighborhood-canvas'), ctx = canvas.getContext('2d');
   const inspector = mount.querySelector('.model-inspector');
-  let colorMode="opportunity";
+  let colorMode="tenants";
   let snapshots=null, cloud=false, showOriginal=true, showNew=true, pointHits=[];
   let policies = {}, baseline = false, angle = -.65, zoom = 1, hits = [], selected = null;
   let renderedBuildings=[], transitionFrom=new Map(),transitionStart=-Infinity,sceneFrame=null;
@@ -77,6 +105,9 @@
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const p of mount.querySelectorAll('.model-notes,.scene-stats'))p.open=false;}});
   function draw() {
+    if(!graphs.hidden){renderGraphs();return;}
+    for(const id of ['tenant-original','tenant-new'])document.getElementById(id).hidden=!cloud;
+    mount.querySelector('.tenant-legend span:last-child').textContent=cloud?'1 point = 1 household · partial points fade':'Building color = tenant mix · click to inspect';
     const box=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
     canvas.width=Math.round(box.width*dpr);canvas.height=Math.round(box.height*dpr);
     const allHits=[],allPoints=[],top=innerWidth<700?105:155;
@@ -95,22 +126,23 @@
     hits=allHits;pointHits=allPoints;
     inspector.hidden=true;
     renderGhost();
+    renderGraphs();
   }
   function drawScene(baseline,W,H) {
     if(sceneFrame!==null){cancelAnimationFrame(sceneFrame);sceneFrame=null;}
 
-    const scale = Math.max(.02, Math.min(W / 850, H / (cloud ? 690 : 460))) * zoom;
+    const scale = Math.max(.02, Math.min(W / 520, H / (cloud ? 560 : 330))) * zoom;
     const co = Math.cos(angle), si = Math.sin(angle);
-    const project = (x, y, z = 0) => { x -= 290; y -= 240; return [W / 2 + (x * co - y * si) * scale, (cloud ? H * .65 : H * .54) + (x * si + y * co) * .48 * scale - z * scale]; };
+    const project = (x, y, z = 0) => { x -= 170; y -= 140; return [W / 2 + (x * co - y * si) * scale, (cloud ? H * .65 : H * .54) + (x * si + y * co) * .48 * scale - z * scale]; };
     hits = []; pointHits=[];
-    function poly(vertices, color, b) {
+    function poly(vertices, color, b, unassigned=false) {
       const points = vertices.map(v => project(...v));
       ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath();
-      ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = b?.id === selected ? '#35495c' : '#68758255'; ctx.lineWidth = b?.id === selected ? 1.6 : .45; ctx.stroke();
+      ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = b?.id === selected ? '#35495c' : unassigned ? '#626d77' : '#68758255'; ctx.lineWidth = b?.id === selected ? 1.6 : unassigned ? 1 : .45; ctx.stroke();
       if (b) hits.push({ points, b });
     }
-    poly([[-16,-16],[596,-16],[596,496],[-16,496]], '#c5cbd1');
-    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) poly([[x*120-3,y*100-3],[x*120+103,y*100-3],[x*120+103,y*100+83],[x*120-3,y*100+83]], '#e6e9ec');
+    poly([[-16,-16],[356,-16],[356,296],[-16,296]], '#c5cbd1');
+    for (let y = 0; y < SpatialModel.layout.rows; y++) for (let x = 0; x < SpatialModel.layout.columns; x++) poly([[x*120-3,y*100-3],[x*120+103,y*100-3],[x*120+103,y*100+83],[x*120-3,y*100+83]], '#e6e9ec');
     const snapshot=snapshots?.[baseline?'baseline':'scenario'];
     const colorPolicies=baseline?{}:policies;
     const targetBuildings=SpatialModel.build(colorPolicies);
@@ -124,27 +156,33 @@
       return next;
     });
     renderedBuildings=bs.map(b=>({...b}));
+    const all=TenantPoints.points(snapshot,bs,HousingModel.metadata);
+    const composition=TenantPoints.composition(all,bs);
     const colorData=new Map(bs.map(b=>[b.id,SpatialModel.indicators(b,colorPolicies,snapshot,snapshots?.baseline)]));
-    document.getElementById('building-color-high').textContent=colorMode==='affordable'?'4.0+ FAR':'100 index';
-    document.getElementById('building-color-low').textContent=colorMode==='affordable'?'0 FAR':'0 index';
-    document.getElementById('building-color-description').textContent=colorMode==='affordable'?'White = zero; navy = more occupied affordable floor area. Uniform policy share; illustrative.':'White = low; navy = more capacity × relative asset value. Illustrative opportunity index, not profit.';
+    document.getElementById('building-color-high').textContent=colorMode==='tenants'?'All newcomers':colorMode==='affordable'?'4.0+ FAR':'100 index';
+    document.getElementById('building-color-low').textContent=colorMode==='tenants'?'All original':colorMode==='affordable'?'0 FAR':'0 index';
+    mount.querySelector('.building-color-ramp').style.background=colorMode==='tenants'?'linear-gradient(90deg,#b2ef35,#368bfa)':'linear-gradient(90deg,#fff,#182e53)';
+    document.getElementById('building-color-description').textContent=colorMode==='tenants'?'Newcomer share of assigned households. Grey outline = none assigned, not confirmed vacancy. Illustrative allocation.':colorMode==='affordable'?'White = zero; navy = more occupied affordable floor area. Uniform policy share; illustrative.':'White = low; navy = more capacity × relative asset value. Illustrative opportunity index, not profit.';
 
-    canvas.dataset.colorRange=JSON.stringify(bs.map(b=>{const d=colorData.get(b.id);return colorMode==='affordable'?d.affordableFAR/4:d.opportunity;}));
+    canvas.dataset.colorRange=JSON.stringify(bs.map(b=>{const d=colorData.get(b.id);return colorMode==='tenants'?composition.get(b.id).share:colorMode==='affordable'?d.affordableFAR/4:d.opportunity;}));
+    canvas.dataset.colorMode=colorMode;canvas.dataset.cloud=String(cloud);
+    canvas.dataset.tenantMix=JSON.stringify([...composition].map(([id,m])=>({id,...m})));
     bs.sort((a,b) => ((a.x+a.w/2)*si+(a.y+a.d/2)*co)-((b.x+b.w/2)*si+(b.y+b.d/2)*co));
     for (const b of bs) {
       const {x,y,w,d,h} = b;
       const indicator=colorData.get(b.id), score=colorMode==='affordable'?indicator.affordableFAR/4:indicator.opportunity;
-      if(cloud) { poly([[x,y],[x+w,y],[x+w,y+d],[x,y+d]],SpatialModel.color(score),b); continue; }
+      const fill=(shade=1)=>colorMode==='tenants'?TenantPoints.color(composition.get(b.id).share,shade):SpatialModel.color(score,shade);
+      const unassigned=colorMode==='tenants'&&composition.get(b.id).share===null;
+      if(cloud) { poly([[x,y],[x+w,y],[x+w,y+d],[x,y+d]],fill(),b,unassigned); continue; }
       const faces = [ [[x,y,0],[x+w,y,0],[x+w,y,h],[x,y,h]], [[x+w,y,0],[x+w,y+d,0],[x+w,y+d,h],[x+w,y,h]], [[x+w,y+d,0],[x,y+d,0],[x,y+d,h],[x+w,y+d,h]], [[x,y+d,0],[x,y,0],[x,y,h],[x,y+d,h]] ];
       // Visible Y face is determined by cos(angle), X face by sin(angle).
       // Swapping these tests renders back faces and makes the boxes look broken.
-      poly(co < 0 ? faces[0] : faces[2], SpatialModel.color(score,.82), b);
-      poly(si > 0 ? faces[1] : faces[3], SpatialModel.color(score,.92), b);
-      poly([[x,y,h],[x+w,y,h],[x+w,y+d,h],[x,y+d,h]], SpatialModel.color(score), b);
+      poly(co < 0 ? faces[0] : faces[2], fill(.82), b,unassigned);
+      poly(si > 0 ? faces[1] : faces[3], fill(.92), b,unassigned);
+      poly([[x,y,h],[x+w,y,h],[x+w,y+d,h],[x,y+d,h]], fill(), b,unassigned);
     }
     if(snapshot) {
-      const all=TenantPoints.points(snapshot,bs,HousingModel.metadata);
-      const visible=all.filter(p=>(p.cohort==='original'?showOriginal:showNew));
+      const visible=cloud?all.filter(p=>(p.cohort==='original'?showOriginal:showNew)):[];
       const sorted=visible.map(p=>({...p,screen:project(p.x,p.y,cloud?p.ami*1.45:p.buildingZ)})).sort((a,b)=>a.screen[1]-b.screen[1]);
       // Points overlay translucent building massing to expose internal occupancy.
       for(const p of sorted) {
@@ -164,6 +202,7 @@
       const shares=[snapshot.original,snapshot.newcomers,vacancy].map(n=>n/snapshot.units*100);
       mount.querySelector('.tenant-summary').innerHTML=`<div class="tenant-counts">YEAR ${snapshot.year.toFixed(1)} · ${baseline?'NO POLICY':'YOUR SCENARIO'}<br><span class="original-key">${Math.round(snapshot.original)} original</span> · <span class="new-key">${Math.round(snapshot.newcomers)} new</span> · ${Math.round(vacancy)} vacant</div><div class="tenant-composition" aria-label="Housing composition"><i style="width:${shares[0]}%;background:#b2ef35"></i><i style="width:${shares[1]}%;background:#368bfa"></i><i style="width:${shares[2]}%;background:#d8dde2"></i></div><div class="scene-live-metrics"><div><span>RENT / MO</span><strong>$${Math.round(snapshot.rent).toLocaleString('en-US')}</strong></div><div><span>OCCUPANCY</span><strong>${snapshot.occupancy.toFixed(1)}%</strong></div><div><span>ORIGINAL RETAINED</span><strong>${snapshot.retention.toFixed(1)}%</strong></div></div>`;
       canvas.dataset.pointWeight=all.reduce((n,p)=>n+p.weight,0).toFixed(6);
+      canvas.dataset.visiblePoints=String(visible.length);
       canvas.dataset.original=String(snapshot.original);canvas.dataset.newcomers=String(snapshot.newcomers);
     }
     const m = SpatialModel.measure(bs), fmt = n => n.toLocaleString(undefined,{maximumFractionDigits:1});
@@ -234,6 +273,7 @@
     document.getElementById('close-ghost').onclick=()=>{selected=null;ghost.hidden=true;draw();canvas.focus();};
   }
   function ghostSVG(b,points){
+    const assignmentNote=points.length?'':'<p class="unassigned-note">No households assigned.<br>This does not establish vacancy.</p>';
     const W=b.w,D=b.d,H=b.h,cols=Math.max(1,Math.ceil(Math.sqrt(points.length*W/D))),rows=Math.max(1,Math.ceil(points.length/cols));
     const cells=points.map((p,i)=>({x:(i%cols+.15)*W/cols,y:(Math.floor(i/cols)+.15)*D/rows,z:H*.12,w:W/cols*.7,d:D/rows*.7,h:H*.5,p}));
     const extent=(W+D)*.72,scale=Math.min(220/Math.max(extent,1),200/(H+(W+D)*.35));
@@ -241,7 +281,22 @@
     const poly=(vs,fill,opacity=1)=>`<polygon points="${vs.map(v=>project(...v).join(',')).join(' ')}" fill="${fill}" fill-opacity="${opacity}" stroke="#647687" stroke-width=".7"/>`;
     const box=(x,y,z,w,d,h,color,opacity)=>poly([[x,y+d,z],[x+w,y+d,z],[x+w,y+d,z+h],[x,y+d,z+h]],color,opacity)+poly([[x+w,y,z],[x+w,y+d,z],[x+w,y+d,z+h],[x+w,y,z+h]],color,opacity)+poly([[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]],color,opacity);
     const edges=[[[0,0,0],[W,0,0],[W,D,0],[0,D,0],[0,0,0]],[[0,0,H],[W,0,H],[W,D,H],[0,D,H],[0,0,H]],...[[0,0],[W,0],[W,D],[0,D]].map(([x,y])=>[[x,y,0],[x,y,H]])];
-    return `<svg viewBox="0 0 260 250" role="img" aria-label="Ghosted parcel ${b.id} with household blocks"><title>Parcel ${b.id}: ${b.floors} floors, ${b.h} meters</title>${box(0,0,0,W,D,H,'#d6e1ea',.12)}${cells.sort((a,b)=>a.x+a.y-b.x-b.y).map(c=>box(c.x,c.y,c.z,c.w,c.d,c.h,c.p.cohort==='original'?'#b2ef35':'#368bfa',c.p.weight*.9)).join('')}${edges.map(vs=>`<polyline points="${vs.map(v=>project(...v).join(',')).join(' ')}" fill="none" stroke="#6d8193" stroke-width="1.2"/>`).join('')}<text x="130" y="245" text-anchor="middle" font-size="11" fill="#536473">${b.id} · ${b.floors} floors · ${b.h} m</text></svg>`;
+    return `<svg viewBox="0 0 260 250" role="img" aria-label="Ghosted parcel ${b.id} with household blocks"><title>Parcel ${b.id}: ${b.floors} floors, ${b.h} meters</title>${box(0,0,0,W,D,H,'#d6e1ea',.12)}${cells.sort((a,b)=>a.x+a.y-b.x-b.y).map(c=>box(c.x,c.y,c.z,c.w,c.d,c.h,c.p.cohort==='original'?'#b2ef35':'#368bfa',c.p.weight*.9)).join('')}${edges.map(vs=>`<polyline points="${vs.map(v=>project(...v).join(',')).join(' ')}" fill="none" stroke="#6d8193" stroke-width="1.2"/>`).join('')}<text x="130" y="245" text-anchor="middle" font-size="11" fill="#536473">${b.id} · ${b.floors} floors · ${b.h} m</text></svg>${assignmentNote}`;
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected){selected=null;draw();}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!graphs.hidden)toggleGraphs(false);});
+  function renderGraphs(){
+    if(graphs.hidden||!snapshots)return;
+    const metric=document.getElementById('graph-metric').value;
+    const percent=['retention','occupancy','newcomerShare','burdened'].includes(metric);
+    const money=['rent','apartmentPrice'].includes(metric);
+    const number=n=>n.toLocaleString('en-US',{maximumFractionDigits:1});
+    const format=n=>money?'$'+Math.round(n).toLocaleString('en-US'):number(n)+(percent?'%':'');
+    const definitions=metric==='households'?[['Original households','original','#b2ef35'],['Newcomers','newcomers','#368bfa'],['Vacant units','vacant','#aeb9c5']]:[[document.getElementById('graph-metric').selectedOptions[0].textContent,metric,'#708aa7']];
+    const value=(s,key)=>key==='vacant'?Math.max(0,s.units-s.occupied):s[key];
+    const max=percent?100:Math.max(1,...definitions.flatMap(([,key])=>[value(snapshots.baseline,key),value(snapshots.scenario,key)]))*1.1;
+    const units={households:'Households / units',rent:'Nominal $ / month',apartmentPrice:'Nominal $ / unit · illustrative valuation',retention:'% of the initial 800 households',occupancy:'% of available housing units',newcomerShare:'% of occupied households',burdened:'% of occupied households · rent exceeds 30% of income + support',units:'Completed housing units',waiting:'Households seeking a unit'};
+    graphs.querySelector('.graph-context').textContent=`Year ${snapshots.scenario.year.toFixed(1)} · ${units[metric]}`;
+    graphs.querySelector('.graph-content').innerHTML=definitions.map(([label,key,color])=>`<section class="bar-group"><h3>${label}</h3>${['baseline','scenario'].map(side=>{const n=value(snapshots[side],key);return `<div class="bar-row" data-side="${side}" data-metric="${key}" data-value="${n}"><span>${side==='baseline'?'No policy':'Your scenario'}</span><strong>${format(n)}</strong><div class="bar-track"><i style="width:${Math.min(100,Math.max(0,n/max*100))}%;background:${color};${side==='baseline'?'opacity:.55':''}"></i></div></div>`;}).join('')}</section>`).join('')+`<div class="bar-axis"><span>0</span><span>${format(max)}</span></div>`;
+  }
 })();

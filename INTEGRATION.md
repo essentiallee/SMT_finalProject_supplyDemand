@@ -4,7 +4,7 @@ This copy preserves Jae's original interface and economic demonstration. The ind
 
 ## Scope
 
-- Fictional 5 × 5 blocks, 500 original lots; not an observed NYC neighborhood.
+- Fictional 3 × 3 blocks, 180 original lots; not an observed NYC neighborhood.
 - New policies: height cap (floors), lot coverage (%), adjacent lot merging (1–5 lots), maximum floor area ratio.
 - Policies apply immediately and simultaneously. Vertical wires show membership, not sequential mathematical operations.
 - Original economic policies and year timeline remain an illustrative, uncoupled demonstration. No economic-to-geometry relationship or construction schedule is asserted.
@@ -12,7 +12,7 @@ This copy preserves Jae's original interface and economic demonstration. The ind
 
 ## Assumptions
 
-Each block is 100 × 80 m with twenty 10 × 40 m lots. Streets are 20 m wide, floors 3 m tall. Baseline is 12-floor cap, 70% coverage, no merging, FAR 8. Footprint dimensions scale by the square root of coverage. Floors are the smaller of height cap and FAR/coverage, multiplied by a deterministic illustrative build-out factor (0.45–0.95), rounded down with a minimum of one. Merging averages the constituent factors and preserves all land. Gross FAR excludes streets. Uncovered land is not necessarily public space.
+Each block is 100 × 80 m with twenty 10 × 40 m lots. Streets are 20 m wide, floors 3 m tall. Baseline is 12-floor cap, 70% coverage, no merging, FAR 8. Footprint dimensions scale by the square root of coverage. Floors are the smaller of height cap and FAR/coverage, multiplied by a deterministic illustrative build-out factor (0.25–0.98), rounded down with a minimum of one. Merging averages the constituent factors and preserves all land. Gross FAR excludes streets. Uncovered land is not necessarily public space.
 
 ## Verify
 

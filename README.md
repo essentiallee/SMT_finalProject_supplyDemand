@@ -2,6 +2,12 @@
 
 A collaborative SMT simulation exploring how housing supply, competing demand, financing, and policy affect a neighborhood over 20 years. Users act as policymakers and compare tenant retention, affordability, rents, apartment values, and development possibilities with a no-policy scenario. Ridgewood is the provisional reference case; the model is illustrative and has not been empirically validated.
 
+## Local visual controls
+
+The default building color is **Tenant mix**: lime represents original households, blue represents newcomers, and intermediate colors encode `newcomers / (original + newcomers)` within each building. Grey means no households were assigned. Assignment is illustrative, not measured occupancy; vacancy is not part of this color ratio. The click-to-inspect ghost uses the same household assignment.
+
+The AMI cloud is hidden until its button is pressed. The building-color selector also offers the existing development-opportunity and affordable-density views. **Graphs** replaces the central 3D scene with zero-based horizontal bars, with Policies on the left and Results on the right. On narrow phones the three areas stack. Both scenarios use the same scale and selected year; **Back to 3D** restores the previous map and panel state. Unassigned buildings have a restrained dark-grey outline and an explicit inspection note, not an inferred vacancy status. These presentation controls do not change model calculations.
+
 ## Model mathematics: base conditions → simulated possibilities
 
 The following equations describe the implemented code, including its simplifications. Behavioral coefficients are assumptions, not research estimates. There are two connected visual layers: a monthly household model and an immediately adjustable fictional building model. Spatial geometry does **not** currently determine household-model housing supply.
@@ -166,7 +172,7 @@ Share and mean-income outputs return zero when there are no occupied households.
 
 ### 9. Fictional building geometry
 
-The spatial model contains 25 blocks with 20 original lots per block: 500 original lots. Each lot is 10 × 40 m; blocks are 100 × 80 m, streets are 20 m, and floor height is 3 m. Baseline rules: height cap 12 floors, 70% coverage, unmerged lots, maximum FAR 8.
+The spatial model contains 9 blocks (3 × 3) with 20 original lots per block: 180 original lots. Each lot is 10 × 40 m; blocks are 100 × 80 m, streets are 20 m, and floor height is 3 m. Baseline rules: height cap 12 floors, 70% coverage, unmerged lots, maximum FAR 8.
 
 For each parcel:
 
@@ -175,7 +181,7 @@ mergeCount = clamp(round(lots), 1, 5)
 c = clamp(coverage / 100, 0.25, 0.90)
 H = clamp(height, 3, 30)
 F = clamp(far, 1, 15)
-lotFactor = 0.45 + ((blockX×71 + blockY×113 + row×37 + column×19) mod 101) / 200
+lotFactor = 0.25 + 0.73 × seededHash(blockX, blockY, row, column)  # fixed seed 397; see buildOutFactor()
 factor = average lotFactor across merged original lots
 floors = max(1, floor(min(H, F/c) × factor))
 land = mergedOriginalLotCount × 400

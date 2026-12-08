@@ -2,6 +2,14 @@
 (function (root) {
   'use strict';
   const baseline = Object.freeze({ height: 12, coverage: 70, lots: 1, far: 8 });
+  const layout = Object.freeze({columns:3, rows:3, blockWidth:100, blockDepth:80, street:20, lotColumns:10, lotRows:2});
+  // Fixed per-lot pseudo-random variation: identical on replay and in both views.
+  function buildOutFactor(bx,by,row,col) {
+    let n=(397 ^ Math.imul(bx+1,73856093) ^ Math.imul(by+1,19349663) ^ Math.imul(row+1,83492791) ^ Math.imul(col+1,2654435761))>>>0;
+    n=Math.imul(n^(n>>>16),0x7feb352d);
+    n=Math.imul(n^(n>>>15),0x846ca68b);
+    return .25+.73*((n^(n>>>16))>>>0)/4294967296;
+  }
   function build(policies = {}) {
     const s = { ...baseline, ...policies };
     const merge = Math.max(1, Math.min(5, Math.round(s.lots)));
@@ -9,11 +17,11 @@
     const cap = Math.max(3, Math.min(30, s.height));
     const far = Math.max(1, Math.min(15, s.far));
     const buildings = [];
-    for (let by = 0; by < 5; by++) for (let bx = 0; bx < 5; bx++) {
+    for (let by = 0; by < layout.rows; by++) for (let bx = 0; bx < layout.columns; bx++) {
       for (let row = 0; row < 2; row++) for (let col = 0; col < 10; col += merge) {
         const count = Math.min(merge, 10 - col);
         let factor = 0;
-        for (let j = 0; j < count; j++) factor += .45 + ((bx * 71 + by * 113 + row * 37 + (col + j) * 19) % 101) / 200;
+        for (let j = 0; j < count; j++) factor += buildOutFactor(bx,by,row,col+j);
         factor /= count;
         const floors = Math.max(1, Math.floor(Math.min(cap, far / coverage) * factor));
         const k = Math.sqrt(coverage), land = count * 400;
@@ -48,7 +56,7 @@
     const pale=[255,255,255],navy=[24,46,83];
     return `rgb(${pale.map((v,i)=>Math.round(Math.max(0,Math.min(255,(v+(navy[i]-v)*t)*(1-(1-shade)*(.15+.85*t)))))).join(',')})`;
   }
-  const api = { baseline, build, measure, indicators, color };
+  const api = { baseline, layout, build, measure, indicators, color };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SpatialModel = api;
 })(globalThis);

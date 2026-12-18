@@ -1,0 +1,88 @@
+'use strict';
+// Geometry and household histories share a single ledger of permits and deliveries.
+const Extensions = (() => {
+  const spatial = typeof module === 'undefined' ? SpatialModel : require('./geometry-model.js');
+  const housing = typeof module === 'undefined' ? HousingModel : require('./housing-model.js');
+  const defaults = Object.freeze({
+    trigger:90, threshold:3500, chance:10, cap:25, lag:3, density:20,
+    height:12, far:8, lots:1, interest:5, affordable:0, ami:80, subsidy:0
+  });
+  const stock = spatial.build();
+  const base = spatial.measure(stock);
+  // Apportion exactly 1,000 starting units in proportion to existing floor space.
+  let cumulative = 0;
+  const initial = stock.map(b=>{
+    const before = Math.round(cumulative);
+    cumulative += housing.defaults.units * b.floors * b.footprint / base.area;
+    return {...b,units:Math.round(cumulative)-before,added:0,protectedUnits:0};
+  });
+
+  function draw(year,index) {
+    let n = Math.imul(year,0x9e3779b1) ^ Math.imul(index+1,0x85ebca6b);
+    n = Math.imul(n^(n>>>16),0x7feb352d);
+    n = Math.imul(n^(n>>>15),0x846ca68b);
+    return ((n^(n>>>16))>>>0)/4294967296;
+  }
+
+  function simulate(settings={}) {
+    const p={...defaults,...settings};
+    const buildings=initial.map(b=>({...b}));
+    const ceiling=Math.min(p.height,Math.floor(p.far/.7));
+    const groups=[];
+    // A merged permit shares a draw, not a footprint. Never pool across streets.
+    for(let row=0;row<buildings.length;row+=10) {
+      for(let i=row;i<row+10;i+=p.lots) groups.push(buildings.slice(i,Math.min(i+p.lots,row+10)));
+    }
+    const ledger=[buildings.slice()];
+    const pending=new Map();
+    const limit=Math.floor(buildings.length*p.cap/100);
+    let approved=0, extended=0, protectedUnits=0, area=base.area;
+    const plan={
+      get protectedUnits(){return protectedUnits;},
+      rentLimit: housing.defaults.rent * p.ami/80,
+      stats:()=>({extended,approved,pending:pending.size,protectedUnits,area}),
+      step(year,snapshot){
+        approved=0;
+        let delivered=0;
+        if(p.enabled && p.density>0 && (snapshot.occupancy>=p.trigger || snapshot.effectiveRent>=p.threshold)) {
+          const candidates=groups.map(group=>({
+            group:group.filter(b=>b.floors<ceiling && !pending.has(b.id)),
+            score:draw(year,buildings.indexOf(group[0]))
+          })).filter(x=>x.group.length && x.score<p.chance/100).sort((a,b)=>a.score-b.score);
+          for(const {group} of candidates){
+            if(approved+group.length>limit)continue;
+            for(const b of group)pending.set(b.id,year+p.lag);
+            approved+=group.length;
+          }
+        }
+        for(let i=0;i<buildings.length;i++){
+          const b=buildings[i];
+          if(pending.get(b.id)!==year) continue;
+          pending.delete(b.id);
+          const floors=Math.min(ceiling,b.floors+Math.ceil(b.floors*p.density/100));
+          const gain=Math.min(p.density/100,(floors-b.floors)/b.floors);
+          // Fractional unit equivalents avoid rounding every small extension up.
+          const added=b.units*gain, reserved=added*p.affordable/100;
+          delivered+=added;
+          protectedUnits+=reserved;
+          area+=b.footprint*(floors-b.floors);
+          if(!b.added)extended++;
+          buildings[i]={...b,floors,h:3*floors,units:b.units+added,added:b.added+added,
+            protectedUnits:b.protectedUnits+reserved};
+        }
+        ledger.push(buildings.slice());
+        return delivered;
+      }
+    };
+    const history=housing.simulate(p,{plan});
+    function at(year) {
+      const month=Math.max(0,Math.min(240,Math.round(year*12)));
+      const s=history[month];
+      return {...s,buildings:ledger[Math.floor(month/12)],far:s.area/base.land,
+        vacant:Math.max(0,s.units-s.occupied),exits:800-s.original};
+    }
+    return {history,at};
+  }
+  return {defaults,simulate};
+})();
+if(typeof module!=='undefined')module.exports=Extensions;

@@ -1,60 +1,106 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#ffffff">
-  <title>Democratizing Policy Simulations</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="geometry.css">
-  <link rel="stylesheet" href="ui-polish.css?v=central-graphs-2">
-  <script src="housing-model.js" defer></script>
-  <script src="geometry-model.js" defer></script>
-  <script src="tenant-points.js" defer></script>
-  <script src="geometry-view.js?v=central-graphs-2" defer></script>
-  <script src="script.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Democratizing Policy Simulations</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="workspace.css?v=stack">
+<script defer src="housing-model.js"></script>
+<script defer src="geometry-model.js"></script>
+<script defer src="tenant-points.js?v=units"></script>
+<script defer src="extensions.js"></script>
+<script defer src="display-counts.js?v=stack"></script>
+<script defer src="geometry-view.js?v=stack"></script>
+<script defer src="workflow.js"></script>
+<script defer src="script.js?v=cubes"></script>
 </head>
 <body>
-  <main class="simulation-layout">
-    <details class="tool-panel" open>
-      <summary class="pill-header">SIMULATION TOOL <span class="chevron" aria-hidden="true"></span></summary>
-      <div class="tool-content">
-        <section class="manual">
-          <h1>Manual &amp; Explained Method of the Simulation</h1>
-          <p>Explore 20 years of supply, demand, and tenant turnover on a lot. Start with 1,000 units and 800 original households across six provisional Ridgewood income bands. Higher-income applicants arrive over time. Market rent compounds by 8.3% annually, with an additional premium when unmet demand exceeds the threshold. Move policy tiles into Policy Metrics and compare with the no-policy trajectory at the same year. Drag the play button to pause and scrub. Height, coverage, lot merging and FAR change the separate fictional geometry immediately; they do not alter the household model. These are illustrative scenarios, not validated forecasts.</p>
-        </section>
-        <fieldset class="condition-box"><legend>BASE CONDITION</legend>
-          <div class="base-fields"><label>Housing units <input id="housing" type="number" value="1000" readonly></label><label>Original households <input id="households" type="number" value="800" readonly></label></div>
-          <p class="policy-help">80% initial occupancy · $1,648 starting monthly rent<br>8.3% annual rent growth · 3.3% income growth<br>60 newcomer applicants / year · 20-year horizon</p>
-        </fieldset>
-        <div class="flow-arrow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <fieldset class="metrics-box" data-policy-zone="active"><legend>POLICY METRICS</legend><p class="drop-hint" id="drop-hint">Move policy tiles here to build a scenario.</p><div id="active-policies" class="active-policies"></div></fieldset>
-        <section class="policies"><div class="section-heading"><h2>POLICIES</h2><button id="reset" class="reset" aria-label="Reset simulation">↺</button></div><div id="policy-grid" class="policy-grid" data-policy-zone="bank"></div><p class="policy-help">Drag ↗ to move · click ↗ to add / remove</p><p id="policy-status" class="sr-only" role="status" aria-live="polite"></p></section>
-      </div>
-    </details>
-    <section class="simulation-space" aria-label="Fictional neighborhood geometry"><div id="model-mount"></div></section>
-    <aside class="right-column">
-      <details class="credits-panel"><summary class="pill-header">DATA SOURCE &amp; CREDITS <span class="chevron" aria-hidden="true"></span></summary>
-        <div class="credits-content"><p>Democratizing Policy Simulations</p><p>A collaborative SMT project exploring developers, tenants, and policy in real estate development.</p><p>Provisional Ridgewood (11385) income shares supplied by the team; not independently verified. Rent thresholds are affordability benchmarks, not observed market rents. Census/HUD integration and spatial visualization are pending. See README for assumptions.</p><a href="https://github.com/essentiallee/SMT_finalProject_supplyDemand/tree/Branch_Jae" target="_blank" rel="noopener noreferrer">Project source / Branch_Jae ↗</a></div>
-      </details>
-      <section class="simulation-panel" aria-label="Simulation playback and results">
-        <h2>SIMULATE</h2>
-        <div class="play-row" id="play-track"><label class="sr-only" for="timeline">Simulation year</label><input id="timeline" type="range" min="0" max="20" step="0.1" value="0"><button id="play" class="play-button" aria-label="Play simulation" aria-pressed="false"><span class="play-icon" aria-hidden="true"></span></button></div>
-        <span id="time-label" class="time-label">YEAR 00 / 20</span>
-        <div class="result-list">
-<section class="result-card"><div class="result-title"><h2>MONTHLY MARKET RENT</h2><span>Asking rent · nominal $ / month</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="rent-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="rent-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>ESTIMATED APARTMENT PRICE</h2><span>Income-supported value · per unit · nominal $</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="apartmentPrice-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="apartmentPrice-result">—</strong></div></div><p id="price-context" class="demo-note"></p><p class="demo-note">30-year loan · 80% financing · 30% operating costs · 6% equity return. Illustrative valuation, not a market-price forecast.</p></section>
-<section class="result-card"><div class="result-title"><h2>ORIGINAL TENANTS RETAINED</h2><span>Share of the initial 800 households</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="retention-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="retention-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>HOUSING OCCUPANCY</h2><span>Occupied units / available units</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="occupancy-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="occupancy-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>NEW TENANT SHARE</h2><span>Newcomers / occupied households</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="newcomerShare-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="newcomerShare-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>RENT-BURDENED HOUSEHOLDS</h2><span>Effective rent exceeds 30% of income + support</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="burdened-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="burdened-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>HOUSING SUPPLY</h2><span>Completed units · includes development lag</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="units-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="units-result">—</strong></div></div></section>
-<section class="result-card"><div class="result-title"><h2>UNMET HOUSING DEMAND</h2><span>Applicants still seeking a unit</span></div><div class="result-numbers"><div class="result-value observed"><span>No policy</span><strong id="waiting-baseline">—</strong></div><div class="result-value"><span>Your scenario</span><strong id="waiting-result">—</strong></div></div></section><p class="demo-note">Same-year comparison · illustrative assumptions<br>Original tenant departure is an affordability-exit proxy, not measured eviction.</p>
-        </div>
-        <div hidden><div id="access-bar"></div><div id="value-bar"></div></div>
+<header class="mast">
+  <h1>Democratizing Policy Simulations</h1>
+  <div class="clock">
+    <button id="play" aria-label="Play simulation"></button>
+    <button id="rewind" data-icon="restart" aria-label="Return to year zero"></button>
+    <label for="timeline">Year <b id="year">00</b><span> / 20</span></label>
+    <input id="timeline" type="range" min="0" max="240" value="0" aria-label="Simulation timeline">
+  </div>
+  <button class="primary" id="flip" aria-controls="builder" aria-expanded="false"></button>
+</header>
+<main>
+  <div id="workspace">
+    <section id="summary">
+      <div class="row"><h2>Scenario</h2><button class="plain" id="reset" data-icon="restart" aria-label="Reset policies and time" title="Reset policies and time"></button></div>
+      <p>How does adding housing change who can afford to stay? Test policy combinations over 20 years in a fictional neighborhood.</p>
+      <div class="rule"></div>
+      <div class="row"><h3>Active workflow</h3><span id="count"></span></div>
+      <div id="mini"></div>
+      <button id="edit" data-icon="plus">Add policy</button>
+      <section class="basis">
+        <h3>Starting conditions</h3>
+        <dl><dt>City blocks</dt><dd>3 × 3</dd><dt>Original lots</dt><dd>180</dd><dt>Housing units</dt><dd>1,000</dd><dt>Households</dt><dd>800</dd><dt>Occupancy</dt><dd>80%</dd></dl>
+        <small>Illustrative model, not a forecast.</small>
       </section>
-    </aside>
-  </main>
-</body>
-</html>
+    </section>
+    <section id="scene" aria-label="3D neighborhood">
+      <div class="sceneTop row">
+        <select id="building-color" aria-label="Building color"><option value="tenants">Tenant mix</option><option value="affordable">Affordable density</option></select>
+        <div class="group">
+          <button id="tenant-mode" data-icon="cloud" aria-pressed="false">AMI cloud</button>
+          <button id="compare" data-icon="split" aria-pressed="false">Compare</button>
+        </div>
+      </div>
+      <div id="stage">
+        <div id="labels" hidden><span>No policy</span><span>Your scenario</span></div>
+        <div id="cohorts" hidden><button id="original" aria-pressed="true">Original</button><button id="new" aria-pressed="true">New</button></div>
+        <canvas id="city" tabindex="0" aria-label="Drag or use arrows to rotate, scroll or use plus and minus to zoom, click to inspect a building. Enter selects the first building."></canvas>
+        <div class="mapkey"><span id="keyA"></span><i></i><span id="keyB"></span></div>
+        <div class="camera group">
+          <button data-icon="left" id="rotate-left" aria-label="Rotate left"></button>
+          <button data-icon="right" id="rotate-right" aria-label="Rotate right"></button>
+          <button data-icon="minus" id="zoom-out" aria-label="Zoom out"></button>
+          <button data-icon="plus" id="zoom-in" aria-label="Zoom in"></button>
+          <button data-icon="fit" id="fit" aria-label="Reset view"></button>
+        </div>
+        <section id="ghost" aria-label="Building inspection" hidden>
+          <div class="row"><h3 id="address"></h3><button class="plain" id="close" data-icon="close" aria-label="Close inspector"></button></div>
+          <div id="ghostContent"></div>
+          <small id="roofKey">Dashed line: original roof.</small>
+          <small>From bottom to top: original, new, vacant. Bands show the mix, not actual apartment locations.</small>
+        </section>
+      </div>
+      <small id="guide"></small>
+      <div id="composition"></div>
+    </section>
+    <section id="builder" hidden aria-label="Workflow builder">
+      <div class="libraries"><div><h3>Policy library</h3><div id="policies"></div></div><div><h3>Geometry</h3><div id="geometry"></div></div></div>
+      <div class="row flowhead"><h2>Policy workflow</h2><button id="clear" data-icon="restart">Clear policies</button></div>
+      <div id="board"><div id="network"></div></div>
+      <div id="editor"></div>
+    </section>
+  </div>
+  <aside id="panel">
+    <div class="row"><h2>Results</h2><button id="collapse" class="plain" data-icon="collapse" aria-expanded="true" aria-label="Toggle results" aria-controls="report"></button></div>
+    <div id="report">
+      <div class="tabs"><button id="metrics" aria-pressed="true" data-icon="table">Metrics</button><button id="graphs" aria-pressed="false" data-icon="bars">Graphs</button></div>
+      <div class="rentSummary">
+        <h3>Average monthly rent</h3>
+        <div class="row"><strong id="rent"></strong><span id="warning"></span></div>
+        <svg id="plot" viewBox="0 0 280 100" role="img" aria-label="Twenty-year average rent trajectories"></svg>
+        <div class="row axis"><span>Yr 0</span><span>10</span><span>20</span></div>
+        <div class="plotKey"><span>Scenario</span><span>No policy</span></div>
+        <label class="row">Rent target <span class="field">$ <input id="target" aria-label="Monthly rent target in dollars" type="number" min="1" max="99999" step="50" value="3500"></span></label>
+      </div>
+      <div id="figures"></div>
+      <section id="charts" hidden><select id="metric" aria-label="Graph metric"></select><div id="bars"></div><p>Both scenarios use the same scale, starting at zero.</p></section>
+      <details><summary>Sources &amp; assumptions</summary>
+        <p>Synthetic geometry. Provisional Ridgewood income bands from the team. Rent starts at $1,648 and grows 8.3% a year plus demand pressure. Incomes grow 3.3%; 60 applicants arrive each year.</p>
+        <p>Building capacity follows starting floor area and completed additions. Original households keep their modeled space until their income group loses households. New arrivals fill available space, oldest vacancies first. Gray means vacant in the model.</p>
+        <p>The model keeps fractional units and households when applying percentages. Counts are rounded together for display; rates and prices use the original values. Cubes illustrate the mix, not individual apartments. Locations are illustrative, and exits are not measured evictions. The rent target is a reference, not a price control.</p>
+        <p>The AMI cloud uses the original $120,100 regional reference. The set-aside uses an illustrative $82,400 local reference. Both rise with modeled incomes, so the bands remain at fixed heights.</p>
+        <p>Click a workflow node to see its calculation. The original project describes the base model; this preview adds vertical extensions.</p>
+        <a target="_blank" rel="noopener" href="https://github.com/essentiallee/SMT_finalProject_supplyDemand#readme">Original project README ↗</a>
+      </details>
+    </div>
+  </aside>
+</main>
+</body></html>

@@ -31,11 +31,13 @@ const HousingModel = (() => {
     let units = c.units, rent = c.rent, cumulativeArrivals = 0;
     const capacity = c.units*(1+(policies.density || 0)/100);
     const history = [];
+    // The spatial run supplies completions instead of the legacy, non-spatial growth curve.
+    const plan = config.plan;
     function snapshot(year, premium=0) {
       const growth = (1+c.incomeGrowth)**year;
-      const protectedShare = (policies.affordable || 0)/100;
+      const protectedShare = plan ? plan.protectedUnits/units : (policies.affordable || 0)/100;
       const support = 1+(policies.subsidy || 0)/100;
-      const protectedRent = c.rent*(1+c.incomeGrowth)**year;
+      const protectedRent = (plan ? plan.rentLimit : c.rent)*growth;
       const effectiveRent = rent*(1-protectedShare)+Math.min(rent,protectedRent)*protectedShare;
       const occupied = sum(original)+sum(newcomers);
       let burdened = 0, incomeTotal = 0;
@@ -46,7 +48,7 @@ const HousingModel = (() => {
       });
       const interestRate=policies.interest ?? c.marketInterest;
       const valuation=apartmentValuation(effectiveRent,occupied/units,interestRate,c);
-      return {...valuation, interestRate, year, units, rent, effectiveRent, original:sum(original), newcomers:sum(newcomers),
+      return {...valuation, ...(plan && plan.stats()), interestRate, year, units, rent, effectiveRent, original:sum(original), newcomers:sum(newcomers),
         retention:sum(original)/initialOriginal*100, occupied, occupancy:occupied/units*100,
         newcomerShare:occupied ? sum(newcomers)/occupied*100 : 0,
         burdened:occupied ? burdened/occupied*100 : 0, waiting:sum(waiting), cumulativeArrivals,
@@ -63,7 +65,9 @@ const HousingModel = (() => {
       const pressure = Math.max(0,(sum(original)+sum(newcomers)+sum(waiting))/units-1-c.pressureThreshold);
       const premium = Math.min(c.maxPremium,pressure*c.pressureSlope);
       rent *= (1+c.annualRentGrowth+premium)**(1/12);
-      if(year>c.constructionLag && units<capacity) {
+      if(plan) {
+        if(month%12===0) units += plan.step(year,snapshot(year,premium));
+      } else if(year>c.constructionLag && units<capacity) {
         const interest = policies.interest ?? c.marketInterest;
         const financing = Math.max(.1,Math.min(2,(1+c.marketInterest/100)/(1+interest/100)*Math.exp((c.marketInterest-interest)*.08)));
         units += Math.min(capacity-units,c.annualBuildLimit/12*financing);
@@ -89,14 +93,20 @@ const HousingModel = (() => {
     return history;
   }
   function at(history,year) {
-    const position=Math.max(0,Math.min(240,year*12));
+    const position=Math.max(0,Math.min(history.length-1,year*12));
     const low=Math.floor(position), high=Math.ceil(position), fraction=position-low;
     const result={...history[low]};
     Object.keys(result).forEach(key => {
+      if('extended' in result && ['units','extended','pending','protectedUnits','approved','area'].includes(key)) return;
       if(typeof result[key]==='number') result[key]+= (history[high][key]-result[key])*fraction;
       else if(Array.isArray(result[key])) result[key]=result[key].map((v,i)=>v+(history[high][key][i]-v)*fraction);
     });
-    result.year=year; return result;
+    result.year=position/12;
+    if('extended' in result) {
+      result.occupancy=result.occupied/result.units*100;
+      result.newcomerShare=result.occupied ? result.newcomers/result.occupied*100 : 0;
+    }
+    return result;
   }
   return {defaults,simulate,at,apartmentValuation, metadata: Object.freeze({incomes: Object.freeze([...incomes]), referenceAMI: 120100, incomeGrowth: defaults.incomeGrowth})};
 })();

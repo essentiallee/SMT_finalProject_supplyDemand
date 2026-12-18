@@ -1,301 +1,138 @@
 'use strict';
-
-// Interface backed by the illustrative household cohort model in housing-model.js.
-const policyMetrics = [
-  { id: 'interest', label: 'Interest rate', min: 3, max: 25, step: 0.5, value: 5, unit: '%' },
-  { id: 'affordable', label: 'Affordable units', min: 0, max: 50, step: 1, value: 20, unit: '%' },
-  { id: 'density', label: 'Density bonus', min: 0, max: 100, step: 5, value: 25, unit: '%' },
-  { id: 'subsidy', label: 'Housing subsidy', min: 0, max: 50, step: 1, value: 10, unit: '%' },
-  { id: 'height', label: 'Height limit', min: 3, max: 30, step: 1, value: 18, unit: ' floors' },
-  { id: 'coverage', label: 'Lot coverage', min: 25, max: 90, step: 5, value: 50, unit: '%' },
-  { id: 'lots', label: 'Lot merging', min: 1, max: 5, step: 1, value: 2, unit: ' lots' },
-  { id: 'far', label: 'Maximum FAR', min: 1, max: 15, step: 0.5, value: 4, unit: '×' },
-];
-const $ = id => document.getElementById(id);
-const timeline = $('timeline');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const baseCondition = HousingModel.defaults;
-const state = { year: 0, playing: false, active: new Set(), values: Object.fromEntries(policyMetrics.map(p => [p.id, p.value])) };
-const DURATION_SECONDS = 60;
-let frame = null;
-let lastTime = null;
-let finishDrag = null;
-
-// Animate the entire outline and its contents as one panel. Interrupted clicks
-// reverse from the current height rather than queueing another animation.
-function setupDisclosure(details) {
-  const summary = details.querySelector('summary');
-  let animation = null;
-  let expanded = details.open;
-  const synchronize = () => {
-    details.classList.toggle('is-expanded', expanded);
-    summary.setAttribute('aria-expanded', String(expanded));
-  };
-  synchronize();
-  function snap() {
-    if (animation) { animation.onfinish = null; animation.cancel(); animation = null; }
-    details.open = expanded;
-    details.style.height = '';
-    details.style.overflow = '';
-  }
-  summary.addEventListener('click', event => {
-    event.preventDefault();
-    const start = details.getBoundingClientRect().height;
-    if (animation) { animation.onfinish = null; animation.cancel(); }
-    expanded = !expanded;
-    synchronize();
-    details.open = true;
-    details.style.height = 'auto';
-    const target = expanded ? details.getBoundingClientRect().height : summary.getBoundingClientRect().height + 2;
-    if (!expanded && details.contains(document.activeElement) && document.activeElement !== summary) summary.focus();
-    if (reducedMotion.matches) { snap(); return; }
-    details.style.overflow = 'hidden';
-    animation = details.animate([{ height: `${start}px` }, { height: `${target}px` }], {
-      duration: expanded ? 300 : 240, easing: 'cubic-bezier(.22,.68,0,1)', fill: 'forwards',
-    });
-    animation.onfinish = snap;
-  });
-  window.addEventListener('resize', snap);
-  reducedMotion.addEventListener('change', snap);
+const $ = id=>document.getElementById(id);
+const icons={
+ restart:'M3 4v6h6 M3 10a9 9 0 1 1 1 7',plus:'M5 12h14M12 5v14', minus:'M5 12h14',
+ left:'M3 5v6h6M3 11a9 9 0 1 1 1 6',right:'M21 5v6h-6M21 11a9 9 0 1 0-1 6',
+ fit:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',close:'m5 5 14 14M19 5 5 19',
+ split:'M2 4h8v16H2zM14 4h8v16h-8z', collapse:'M3 4h18v16H3zM14 4v16M7 9l3 3-3 3',
+ cloud:'M4 12h1M11 12h1M18 12h1M7 6h1M15 6h1M7 18h1M15 18h1',
+ bars:'M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z',
+ table:'M3 5h18v14H3zM3 12h18M10 5v14', flow:'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9M15 6h6M18 3v6',
+ cube:'m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10',
+ play:'M6 4v16l13-8z',pause:'M6 4h4v16H6zM14 4h4v16h-4z'
+};
+function icon(key){
+ return `<svg width="16" height="16" viewBox="0 0 24 24" fill="${['play','pause'].includes(key)?'currentColor':'none'}" stroke="currentColor" stroke-width="${key==='cloud'?3:1.65}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`;
 }
-
-document.querySelectorAll('details').forEach(setupDisclosure);
-
-function announce(message) { $('policy-status').textContent = message; }
-function movePolicy(id, zone) {
-  const card = $(`policy-${id}`);
-  const active = zone === 'active';
-  if (active) state.active.add(id); else state.active.delete(id);
-  (active ? $('active-policies') : $('policy-grid')).append(card);
-  card.classList.toggle('is-active', active);
-  const button = card.querySelector('.policy-move');
-  button.setAttribute('aria-pressed', String(active));
-  button.setAttribute('aria-label', `${active ? 'Remove' : 'Add'} ${policyMetrics.find(p => p.id === id).label} ${active ? 'from' : 'to'} Policy Metrics. Drag to move.`);
-  button.textContent = active ? '↙' : '↗';
-  $('drop-hint').hidden = state.active.size > 0;
-  announce(`${card.querySelector('label').textContent} ${active ? 'added to' : 'removed from'} the scenario.`);
-  render();
+for(const b of document.querySelectorAll('[data-icon]')){
+ b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon));
+ if(b.ariaLabel)b.title=b.ariaLabel;
 }
-
-policyMetrics.forEach(policy => {
-  const card = document.createElement('div');
-  card.id = `policy-${policy.id}`;
-  card.className = 'policy-card';
-  card.dataset.policyId = policy.id;
-  const label = document.createElement('label');
-  label.htmlFor = policy.id;
-  label.textContent = policy.label;
-  const move = document.createElement('button');
-  move.type = 'button';
-  move.className = 'policy-move';
-  move.textContent = '↗';
-  move.setAttribute('aria-label', `Add ${policy.label} to Policy Metrics. Drag to move.`);
-  move.setAttribute('aria-pressed', 'false');
-  move.setAttribute('aria-describedby', 'policy-status');
-  const output = document.createElement('output');
-  output.id = `${policy.id}-value`;
-  output.htmlFor = policy.id;
-  const input = document.createElement('input');
-  Object.assign(input, { id: policy.id, type: 'range', min: policy.min, max: policy.max, step: policy.step, value: policy.value });
-  const limits = document.createElement('div');
-  limits.className = 'gradient-labels';
-  [policy.min, policy.max].forEach(value => {
-    const span = document.createElement('span');
-    span.textContent = `${value}${policy.unit}`;
-    limits.append(span);
-  });
-  card.append(label, move, output, input, limits);
-  $('policy-grid').append(card);
-  input.addEventListener('input', () => { state.values[policy.id] = Number(input.value); render(); });
-  setupPolicyDrag(move, card, policy.id);
-});
-for (let index = policyMetrics.length; index < 14; index++) {
-  const placeholder = document.createElement('div');
-  placeholder.className = 'policy-card policy-placeholder';
-  placeholder.setAttribute('aria-hidden', 'true');
-  $('policy-grid').append(placeholder);
+const num=n=>Math.round(n).toLocaleString('en-US');
+const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+const pct=n=>n.toFixed(1)+'%';
+const metrics={
+ effectiveRent:['Average rent',money],rent:['Market rent',money],apartmentPrice:['Apartment value',money],
+ occupancy:['Occupancy',pct],retention:['Originals retained',pct],exits:['Original exits',num],
+ newcomerShare:['New tenant share',pct],burdened:['Rent burdened',pct],waiting:['Unmet demand',num],
+ units:['Housing units',num],protectedUnits:['Set-aside units',num],extended:['Buildings extended',num],
+ approved:['Permits this year',num],pending:['In construction',num],far:['Built FAR',v=>v.toFixed(2)],area:['Floor area (m²)',num],
+ original:['Original households',num],newcomers:['New households',num],vacant:['Vacant units',num]
+};
+const base=Extensions.simulate();
+let scenario=base, results, target=3500, builder=false, timer=null;
+const legend='<div class="cols"><span></span><span>No policy</span><span>Scenario</span></div>';
+$('figures').innerHTML=legend+Object.entries(metrics).map(([k,[label]])=>
+ (k==='units'?'<h3>Spatial results</h3>':'')+`<div class="cols"><span>${label}</span><span id="base-${k}"></span><b id="live-${k}"></b></div>`).join('');
+$('metric').innerHTML='<option value="households">Household composition</option>'+Object.entries(metrics).map(([k,[l]])=>`<option value="${k}">${l}</option>`).join('');
+function bars(){
+ const keys=$('metric').value==='households'?['original','newcomers','vacant']:[$('metric').value];
+ const max=metrics[keys[0]][1]===pct?100:Math.max(1,...keys.flatMap(k=>[results.baseline[k],results.scenario[k]]));
+ $('bars').innerHTML=keys.map(k=>`<h3>${metrics[k][0]}</h3>`+['baseline','scenario'].map(side=>{
+   const value=results[side][k];
+   return `<div class="row"><span>${side==='scenario'?'Scenario':'No policy'}</span><b>${metrics[k][1](value)}</b></div><div class="track ${k}"><i class="${side}" style="width:${100*value/max}%"></i></div>`;
+ }).join('')).join('');
 }
-
-function setupPolicyDrag(handle, card, id) {
-  let drag = null;
-  let suppressClick = false;
-  handle.addEventListener('click', event => {
-    if (suppressClick) { suppressClick = false; return; }
-    movePolicy(id, state.active.has(id) ? 'bank' : 'active');
-    handle.focus({ preventScroll: true });
-  });
-  handle.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    suppressClick = false;
-    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, ghost: null, zone: null };
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener('pointermove', event => {
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (!drag.ghost && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
-    if (!drag.ghost) {
-      setPlaying(false);
-      drag.ghost = card.cloneNode(true);
-      drag.ghost.removeAttribute('id');
-      drag.ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-      drag.ghost.classList.add('drag-ghost');
-      drag.ghost.setAttribute('aria-hidden', 'true');
-      drag.ghost.inert = true;
-      drag.ghost.style.width = `${card.getBoundingClientRect().width}px`;
-      document.body.append(drag.ghost);
-      card.classList.add('is-dragging');
-      document.body.classList.add('policy-dragging');
-      finishDrag = () => endDrag(false);
-    }
-    drag.ghost.style.left = `${event.clientX - drag.ghost.offsetWidth / 2}px`;
-    drag.ghost.style.top = `${event.clientY - drag.ghost.offsetHeight / 2}px`;
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-policy-zone]');
-    document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
-    drag.zone = target?.dataset.policyZone ?? null;
-    target?.classList.add('drop-target');
-  });
-  function endDrag(commit) {
-    if (!drag) return;
-    const current = drag;
-    drag = null;
-    if (current.ghost) {
-      suppressClick = true;
-      current.ghost.remove();
-      card.classList.remove('is-dragging');
-      document.body.classList.remove('policy-dragging');
-      document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
-      if (commit && current.zone) movePolicy(id, current.zone);
-      else announce('Move cancelled. Policy remains in its original location.');
-    }
-    if (handle.hasPointerCapture(current.pointerId)) handle.releasePointerCapture(current.pointerId);
-    finishDrag = null;
-  }
-  handle.addEventListener('pointerup', () => endDrag(true));
-  handle.addEventListener('pointercancel', () => endDrag(false));
-  handle.addEventListener('lostpointercapture', () => endDrag(false));
+function rentPlot(){
+ const scale=Math.max(target,base.at(20).effectiveRent,scenario.at(20).effectiveRent)*1.08;
+ const y=v=>96-94*v/scale, x=m=>3+274*m/240;
+ const line=run=>run.history.map((s,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(s.effectiveRent).toFixed(1)).join('');
+ $('plot').innerHTML=`
+ <path d="M3 4V96H277M140 4V96M277 4V96M3 50H277" stroke="#dedfd9" fill="none"/>
+ <path d="${line(base)}" stroke="#969c9a" stroke-dasharray="4 3" stroke-width="2" fill="none"/>
+ <path d="${line(scenario)}" fill="none" stroke="#292d2b" stroke-width="2"/>
+ <path d="M3 ${y(target)}h274" stroke="#b14c3e" stroke-dasharray="5 4" stroke-width="1.4"/>
+ <path id="cursor" d="M0 4V96" stroke="#656863" stroke-width="1"/>
+ <circle id="marker" r="4" stroke="white"/>`;
 }
-
-// Cache complete histories so playback and scrubbing read the same trajectory.
-const baselineHistory = HousingModel.simulate();
-let scenarioKey = '', scenarioHistory = baselineHistory;
-function demoModel(year) {
-  const policies=Object.fromEntries([...state.active].sort().map(id=>[id,state.values[id]]));
-  const key=JSON.stringify(policies);
-  if(key!==scenarioKey) { scenarioHistory=HousingModel.simulate(policies); scenarioKey=key; }
-  return {baseline:HousingModel.at(baselineHistory,year),scenario:HousingModel.at(scenarioHistory,year)};
+function render(){
+ const m=Number($('timeline').value),y=m/12;
+ const display=run=>{
+   const raw=run.at(y);
+   return {...raw,...DisplayCounts.totals(raw)};
+ };
+ results={baseline:display(base),scenario:display(scenario)};
+ const s=results.scenario, over=s.effectiveRent>target;
+ $('year').textContent=m%12?y.toFixed(1):String(y).padStart(2,'0');
+ $('timeline').ariaValueText='Year '+Math.floor(y)+', month '+m%12;
+ $('timeline').style.setProperty('--progress',100*m/240+'%');
+ $('rent').textContent=money(s.effectiveRent);
+ $('warning').textContent=over?'Above target':'Within target';
+ $('rent').parentElement.classList.toggle('over',over);
+ const x=3+274*m/240;
+ $('cursor').setAttribute('transform','translate('+x+' 0)');
+ $('marker').setAttribute('cx',x);
+ $('marker').setAttribute('cy',96-94*s.effectiveRent/(Math.max(target,base.at(20).effectiveRent,scenario.at(20).effectiveRent)*1.08));
+ $('marker').setAttribute('fill',over?'#af3126':'#292d2b');
+ for(const [k,[,fmt]] of Object.entries(metrics)){
+   $('base-'+k).textContent=fmt(results.baseline[k]);
+   $('live-'+k).textContent=fmt(s[k]);
+ }
+ $('live-effectiveRent').classList.toggle('over',over);
+ if(!$('charts').hidden)bars();
+ if(builder)workflow.update(s);
+ else city.render(results,{baseline:base,scenario});
 }
-function render() {
-  policyMetrics.forEach(policy => {
-    $(`${policy.id}-value`).textContent = `${state.values[policy.id]}${policy.unit}`;
-    $(policy.id).setAttribute('aria-valuetext', `${state.values[policy.id]}${policy.unit}`);
-  });
-  const result = demoModel(state.year);
-  timeline.value = state.year;
-  timeline.setAttribute('aria-valuetext', `${state.year.toFixed(1)} years`);
-  $('play-track').style.setProperty('--progress', state.year / 20);
-  $('time-label').textContent = `YEAR ${state.year.toFixed(1).padStart(4, '0')} / 20`;
-  const formats = {
-    apartmentPrice: n => `$${Math.round(n).toLocaleString()}`,
-    rent: n => `$${Math.round(n).toLocaleString()}`,
-    retention: n => `${n.toFixed(1)}%`, occupancy: n => `${n.toFixed(1)}%`,
-    newcomerShare: n => `${n.toFixed(1)}%`, burdened: n => `${n.toFixed(1)}%`,
-    units: n => Math.round(n).toLocaleString(), waiting: n => Math.round(n).toLocaleString(),
-  };
-  Object.entries(formats).forEach(([key,format]) => {
-    $(`${key}-baseline`).textContent=format(result.baseline[key]);
-    $(`${key}-result`).textContent=format(result.scenario[key]);
-  });
-  const priceChange=(result.scenario.apartmentPrice/result.baseline.apartmentPrice-1)*100;
-  $('price-context').textContent=`Interest: ${result.baseline.interestRate.toFixed(1)}% no policy / ${result.scenario.interestRate.toFixed(1)}% scenario · ${priceChange>=0?'+':''}${priceChange.toFixed(1)}% value vs no policy. ${state.active.has('interest')?'Interest policy active.':'Interest policy inactive: using 5%.'}`;
-  // Adapter event for a future Rhino/Grasshopper renderer, without filling the canvas.
-  document.dispatchEvent(new CustomEvent('simulation:update', { detail: {
-    year: state.year, playing: state.playing, baseCondition,
-    policies: Object.fromEntries([...state.active].map(id => [id, state.values[id]])), results: result,
-  } }));
+function recompute(p){
+ scenario=Extensions.simulate(p);
+ rentPlot();render();
 }
-function setPlaying(value) {
-  state.playing = value;
-  const scenePlay=$('scene-play');
-  if(scenePlay){
-    scenePlay.textContent=value?'Ⅱ Pause':(state.year>=20?'↺ Replay':'▶ Play');
-    scenePlay.setAttribute('aria-label',value?'Pause simulation':(state.year>=20?'Replay simulation':'Play simulation'));
-    scenePlay.setAttribute('aria-pressed',String(value));
-  }
-  $('play').classList.toggle('is-playing', value);
-  $('play').setAttribute('aria-label', value ? 'Pause simulation' : 'Play simulation');
-  $('play').setAttribute('aria-pressed', String(value));
-  document.body.classList.toggle('is-playing', value);
-  if (frame !== null) cancelAnimationFrame(frame);
-  frame = null;
-  lastTime = null;
-  if (value) frame = requestAnimationFrame(advance);
+$('target').oninput=()=>{
+ const n=$('target').valueAsNumber;
+ if(n>=1&&n<=99999){target=n;rentPlot();render();}
+};
+$('target').onchange=()=>$('target').value=target;
+$('metric').onchange=bars;
+for(const mode of ['metrics','graphs'])$(mode).onclick=()=>{
+ $('metrics').ariaPressed=String(mode==='metrics');
+ $('graphs').ariaPressed=String(mode==='graphs');
+ $('figures').hidden=mode==='graphs';$('charts').hidden=mode==='metrics';bars();
+};
+$('collapse').onclick=()=>{
+ $('report').hidden=!$('report').hidden;
+ $('collapse').ariaExpanded=String(!$('report').hidden);
+ $('panel').classList.toggle('collapsed',$('report').hidden);
+};
+function view(open){
+ builder=open;
+ $('workspace').classList.toggle('expanded',open);
+ $('scene').hidden=$('summary').hidden=open;
+ $('builder').hidden=!open;
+ $('flip').ariaExpanded=String(open);
+ $('flip').innerHTML=open?icon('cube')+'View neighborhood':icon('flow')+'Build workflow';
+ if(open)workflow.layout();
+ render();
 }
-function advance(now) {
-  if (!state.playing) return;
-  if (lastTime !== null) state.year = Math.min(20, state.year + Math.min(now - lastTime, 100) / 1000 * 20 / DURATION_SECONDS);
-  lastTime = now;
-  render();
-  if (state.year >= 20) { setPlaying(false); render(); }
-  else frame = requestAnimationFrame(advance);
+$('flip').onclick=()=>view(!builder);
+$('edit').onclick=()=>view(true);
+function play(on){
+ clearInterval(timer);timer=null;
+ if(on){
+   if(+$('timeline').value===240){$('timeline').value=0;render();}
+   timer=setInterval(()=>{
+     $('timeline').stepUp();
+     if(+$('timeline').value===240)play(false);
+     render();
+   },250);
+ }
+ $('play').innerHTML=icon(on?'pause':'play');
+ $('play').ariaLabel=on?'Pause simulation':'Play simulation';
 }
-function togglePlayback() {
-  if (!state.playing && state.year >= 20) state.year = 0;
-  setPlaying(!state.playing);
-  render();
-}
-
-// The button is also the timeline thumb: a short press toggles playback;
-// dragging scrubs instead and always leaves playback paused.
-let playDrag = null;
-$('play').addEventListener('pointerdown', event => {
-  if (event.button !== 0) return;
-  playDrag = { pointerId: event.pointerId, x: event.clientX, moved: false, wasPlaying: state.playing };
-  $('play').setPointerCapture(event.pointerId);
-  setPlaying(false);
-});
-$('play').addEventListener('pointermove', event => {
-  if (!playDrag || playDrag.pointerId !== event.pointerId) return;
-  if (Math.abs(event.clientX - playDrag.x) > 4) playDrag.moved = true;
-  if (!playDrag.moved) return;
-  const track = $('play-track').getBoundingClientRect();
-  const radius = $('play').getBoundingClientRect().width / 2;
-  state.year = Math.max(0, Math.min(20, (event.clientX - track.left - radius) / Math.max(1, track.width - radius * 2) * 20));
-  render();
-});
-$('play').addEventListener('pointerup', event => {
-  if (!playDrag || playDrag.pointerId !== event.pointerId) return;
-  const current = playDrag;
-  playDrag = null;
-  $('play').releasePointerCapture(event.pointerId);
-  if (!current.moved) {
-    if (!current.wasPlaying && state.year >= 20) state.year = 0;
-    setPlaying(!current.wasPlaying);
-  }
-  render();
-});
-function cancelPlayDrag() { playDrag = null; setPlaying(false); }
-$('play').addEventListener('pointercancel', cancelPlayDrag);
-$('play').addEventListener('lostpointercapture', () => { if (playDrag) cancelPlayDrag(); });
-$('play').addEventListener('click', event => { if (event.detail === 0) togglePlayback(); });
-$('scene-play')?.addEventListener('click', togglePlayback);
-timeline.addEventListener('pointerdown', () => setPlaying(false));
-timeline.addEventListener('keydown', event => {
-  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key)) setPlaying(false);
-});
-timeline.addEventListener('input', () => { setPlaying(false); state.year = Number(timeline.value); render(); });
-$('reset').addEventListener('click', () => {
-  finishDrag?.();
-  setPlaying(false);
-  state.year = 0;
-  policyMetrics.forEach(policy => {
-    state.values[policy.id] = policy.value;
-    $(policy.id).value = policy.value;
-    movePolicy(policy.id, 'bank');
-  });
-  announce('Scenario reset. Base condition unchanged.');
-  render();
-});
-document.addEventListener('keydown', event => { if (event.key === 'Escape') finishDrag?.(); });
-window.addEventListener('blur', () => { setPlaying(false); finishDrag?.(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { setPlaying(false); finishDrag?.(); } });
-render();
+function rewind(){play(false);$('timeline').value=0;render();}
+$('rewind').onclick=rewind;
+$('play').onclick=()=>play(timer===null);
+$('timeline').oninput=()=>{play(false);render();};
+$('reset').onclick=()=>{rewind();workflow.reset();};
+workflow.init();
+play(false);
+view(false);

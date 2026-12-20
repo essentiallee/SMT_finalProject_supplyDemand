@@ -5,23 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Democratizing Policy Simulations</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="workspace.css?v=workflow-19">
+<link rel="stylesheet" href="workspace.css?v=mobile-20">
 
-
-
-
-
-
-
-
-<script defer src="housing-model.js?v=workflow-19"></script>
-<script defer src="geometry-model.js?v=workflow-19"></script>
-<script defer src="tenant-points.js?v=workflow-19"></script>
-<script defer src="extensions.js?v=workflow-19"></script>
-<script defer src="display-counts.js?v=workflow-19"></script>
-<script defer src="geometry-view.js?v=workflow-19"></script>
-<script defer src="workflow.js?v=workflow-19"></script>
-<script defer src="script.js?v=workflow-19"></script>
+<script defer src="housing-model.js?v=mobile-20"></script>
+<script defer src="geometry-model.js?v=mobile-20"></script>
+<script defer src="tenant-points.js?v=mobile-20"></script>
+<script defer src="extensions.js?v=mobile-20"></script>
+<script defer src="display-counts.js?v=mobile-20"></script>
+<script defer src="geometry-view.js?v=mobile-20"></script>
+<script defer src="workflow.js?v=mobile-20"></script>
+<script defer src="script.js?v=mobile-20"></script>
 </head>
 <body>
 <header class="mast">
@@ -35,7 +28,17 @@
   <nav class="panel-switch" aria-label="Neighborhood panels">
     <button id="focus-scene" aria-controls="scenario-body report">Fold panels</button>
   </nav>
-  <nav class="view-switch" aria-label="Simulation views"><button id="neighborhood" aria-pressed="true">Neighborhood</button><button id="flip" aria-controls="builder" aria-pressed="false">Workflow</button></nav>
+  <nav class="view-switch" aria-label="Simulation views">
+    <button id="neighborhood" aria-pressed="true"><span class="desktop-view-name">Neighborhood</span><span class="mobile-only">Map</span></button>
+    <button id="flip" aria-controls="builder" aria-pressed="false">Workflow</button>
+    <button id="mobile-results" class="mobile-only" aria-controls="panel" aria-pressed="false">Results</button>
+  </nav>
+  <dl id="mobile-live" class="mobile-only" aria-label="Live scenario results">
+    <div data-live-metric="effectiveRent"><dt>Average rent</dt><dd id="mobile-rent"></dd></div>
+    <div data-live-metric="occupancy"><dt>Occupancy</dt><dd id="mobile-occupancy"></dd></div>
+    <div data-live-metric="deliveredUnits"><dt>Homes added</dt><dd id="mobile-added"></dd></div>
+  </dl>
+  <p id="mobile-impact" class="mobile-only" aria-live="polite" hidden></p>
 </header>
 <main>
   <div id="workspace">
@@ -90,12 +93,12 @@
     <section id="builder" hidden aria-label="Workflow builder">
       <div class="libraries"><div><h3>Policy library</h3><div id="policies"></div></div><div><h3>Geometry</h3><div id="geometry"></div></div></div>
       <div class="row flowhead"><h2>Policy workflow</h2><button id="clear" data-icon="restart">Clear policies</button></div>
-      <p class="workflow-help">Click a library rule to add it. Use × on an active rule to remove it. New Construction and Set-aside stay visible when off.</p><div class="diagram-legend" aria-label="Workflow legend">
+      <p class="workflow-help desktop-view-name">Click a library rule to add it. Use × on an active rule to remove it. New Construction and Set-aside stay visible when off.</p><p class="mobile-only mobile-flow-help">Tap a block to see what it changes. Add rules from the library above.</p><div class="diagram-legend" aria-label="Workflow legend">
         <span><i class="swatch pale"></i>Available in library</span><span><i class="swatch solid"></i>Active rule</span>
         <span><i class="swatch policy"></i>Money &amp; affordability</span><span><i class="swatch geometry"></i>Geometry</span>
         <span><i class="swatch decision"></i>Construction decision</span><span><i class="swatch input"></i>Editable assumption</span>
         <span><i class="swatch result"></i>Model result</span>
-      </div><div class="builder-body"><div id="board"><div id="network"></div></div><div id="editor"></div></div>
+      </div><div class="builder-body"><div id="board"><div id="network"></div></div><div id="editor" aria-label="Selected workflow block"></div></div>
     </section>
   </div>
   <aside id="panel">

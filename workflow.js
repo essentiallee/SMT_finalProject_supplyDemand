@@ -66,6 +66,14 @@ const workflow=(()=>{
    price:[820,578,'Estimated apartment value','result'],
    subsidy:[55,365,'Housing subsidy','policy']
  };
+ const mobileGroups=[
+   ['Starting conditions',['base']],
+   ['Development rules',['density','height','far','lots','construction','triggers','affordable','income','ami','mix']],
+   ['Financing and costs',['interest','ltv','mortgage','tax','land','labor','materials']],
+   ['Neighborhood outcomes',['supply','occupancy','rent','movement','localAmi','price','subsidy']]
+ ];
+ let inspectorTrigger=null;
+ function mobileWorkflow(){return matchMedia('(max-width:760px)').matches;}
  const edges=[
    ['base supply','M237 36V9H901V78','teal'],
    ['supply rent','M983 108H1032V629H704V614','teal'],
@@ -153,7 +161,7 @@ const workflow=(()=>{
    $(id).innerHTML=keys.map(k=>`<button draggable="true" data-add="${k}" class="${specs[k][1]}">${label(k)}</button>`).join('');
    $(id).onclick=e=>{
      const k=e.target.closest('[data-add]')?.dataset.add;
-     if(k)attach(k);
+     if(k){inspectorTrigger=e.target.closest('[data-add]');attach(k,!mobileWorkflow());}
    };
  }
  function build(edits=[]){
@@ -174,22 +182,28 @@ const workflow=(()=>{
          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.16;.84;1" dur="${Math.max(1.7,path.length/19).toFixed(1)}s" begin="indefinite" repeatCount="indefinite"/>
        </circle>
      </g>`).join('')}</svg>`+
-     Object.entries(diagram).map(([k,[x,y,title,type,hint,target]])=>{
+     mobileGroups.map(([heading,keys])=>`<section class="mobile-flow-group"><h3>${heading}</h3><div class="mobile-flow-grid">${keys.map(k=>{
+       const [x,y,title,type,hint,target]=diagram[k];
        const editable=target||specs[k];
        const block=`<span>${title}</span><b>${hint||''}</b>`;
        const key=target||k;
        const attrs=`data-dissolve="${key}" id="node-${k}" class="node ${type}${active.has(target||k)?' attached':''}${onDiagram(k)?'':' inactive-node'}${coreRules.includes(k)&&!active.has(k)?' core-off':''}" style="--x:${x};--y:${y}"`;
        const removeControl=!target&&active.has(k)?`<button class="remove-node" style="--x:${x};--y:${y}" data-remove="${k}" data-dissolve="${k}" aria-label="Remove ${label(k)}" title="Remove ${label(k)}">×</button>`:'';
-       return editable?`<button ${attrs} data-node="${k}">${block}</button>${removeControl}`:`<div ${attrs}>${block}</div>`;
-     }).join('')+
+       const node=editable?`<button ${attrs} data-node="${k}">${block}</button>${removeControl}`:`<div ${attrs}>${block}</div>`;
+       return `<div class="mobile-flow-piece" data-active="${onDiagram(k)}">${node}</div>`;
+     }).join('')}</div></section>`).join('')+
      '<span class="market-path-label">Market-rate path</span>'+
      (active.has('construction')?'<span class="feedback-label" data-dissolve="construction">↶ Next year’s permit check</span>':'');
    layout();
    edit(selected);
    refresh(edits);
  }
+ function closeInspector(){
+   $('editor').classList.remove('sheet-open');
+ }
  function edit(k){
    selected=k;
+   $('editor').classList.toggle('sheet-open',!!k);
    for(const edge of $('network').querySelectorAll('[data-edge]')){
      const selectedEdge=edge.dataset.edge.split(' ').includes(k)||edge.dataset.dissolve.split(' ').includes(k);
      edge.classList.toggle('selected-edge',selectedEdge);
@@ -205,7 +219,15 @@ const workflow=(()=>{
    for(const b of document.querySelectorAll('[data-node]'))b.ariaPressed=String(b.id==='node-'+k);
    if(!k){$('editor').innerHTML='<h2>Rule settings</h2><p>Select a piece to see what it changes. Use the slider or enter an exact value.</p>';return;}
    const [title,type,desc,equation,keys]=specs[k];
-   $('editor').innerHTML=`<h2 class="${type}">${title}</h2><p>${desc}</p>`+
+   const links=edges.filter(([pair])=>pair.split(' ').includes(k)).filter(([pair])=>
+     pair.split(' ').every(key=>!$('node-'+key)?.classList.contains('inactive-node')&&
+       (!coreRules.includes(key)||active.has(key))));
+   const connections=links.map(([pair])=>{
+     const [from,to]=pair.split(' ');
+     return `<li>${from===k?'Feeds':'Uses'} <b>${diagram[from===k?to:from][2]}</b></li>`;
+   });
+   $('editor').innerHTML=`<div class="sheet-heading"><h2 class="${type}">${title}</h2><button class="mobile-only" id="close-sheet" aria-label="Close rule settings">Close</button></div><p>${desc}</p>`+
+     (connections.length?`<details class="mobile-only flow-connections"><summary>Connections</summary><ul>${connections.join('')}</ul></details>`:'')+
      (coreRules.includes(k)&&!active.has(k)?`<button id="enable-rule">Enable ${title}</button>`:
      `<div class="fields">${keys.map(f=>{
        const [name,min,max,step,unit]=fields[f];
@@ -214,6 +236,7 @@ const workflow=(()=>{
      `<details class="live-calculation" open><summary>Calculation</summary><div class="equation">${equation}</div><div id="calculation-inputs"></div></details>`+
      (diagram[k][5]?`<button id="edit-linked-rule">Edit ${label(diagram[k][5])}</button>`:'')+
      (active.has(k)?'<button id="remove-rule">Remove rule</button><div id="remove-confirm" hidden></div>':'');
+   $('close-sheet').onclick=()=>{closeInspector();if(inspectorTrigger?.isConnected)inspectorTrigger.focus({preventScroll:true});};
    $('edit-linked-rule')?.addEventListener('click',()=>{edit(diagram[k][5]);update(lastSnapshot);});
    $('enable-rule')?.addEventListener('click',()=>attach(k));
    $('remove-rule')?.addEventListener('click',()=>{
@@ -358,7 +381,9 @@ const workflow=(()=>{
        $('remove-rule').click();
        return;
      }
-     const k=e.target.closest('[data-node]')?.dataset.node;
+     const button=e.target.closest('[data-node]');
+     const k=button?.dataset.node;
+     if(button)inspectorTrigger=button;
      if(k&&!diagram[k][5]&&!active.has(k)&&!permanent.includes(k)&&!coreRules.includes(k))attach(k);
      else if(k){edit(k);updateCalculation(lastSnapshot);}
    };
@@ -378,10 +403,11 @@ const workflow=(()=>{
    reset();
  }
  function layout(){
+   if(mobileWorkflow()){$('network').style.zoom=1;return;}
    const width=$('board').clientWidth;
    if(!width)return;
    const scale=Math.max(.67,Math.min(1.35,(width-20)/1040));
    $('network').style.zoom=scale;
  }
- return {init,reset,update,layout};
+ return {init,reset,update,layout,closeInspector};
 })();

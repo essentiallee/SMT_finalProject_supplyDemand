@@ -14,6 +14,8 @@ Run `python3 -m http.server 8001` from this directory and open http://localhost:
 - **Construction** uses an annual permit draw when occupancy or average rent reaches its trigger. When development costs are entered, projected value must cover land, labor, and materials before an eligible project enters the draw. Interest, loan-to-value, mortgage term, and recurring tax affect valuation. Height, FAR, and density constrain extensions. Completed additions update both geometry and housing supply.
 - **Local AMI** starts at an illustrative $82,400. Beginning in the second modeled year, it updates annually in proportion to the prior year-end occupied household median relative to the starting median. No update occurs when there are no households. The set-aside rent ceiling is local AMI × the target percentage × 30% ÷ 12. It is the model's local proxy rather than an official AMI measure.
 
+On phones, the app opens on **Map**. **Workflow** uses grouped tap-to-edit cards and a bottom sheet for rule settings. **Results** is a separate view. The timeline and live rent, occupancy, and added-home counts stay at the top across all three views.
+
 Run `node check.cjs`, `node model-check.cjs`, and `node extensions-check.cjs` to check the spatial, household, and construction models.
 
 ## Earlier model mathematics

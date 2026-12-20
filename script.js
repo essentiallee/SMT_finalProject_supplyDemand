@@ -73,6 +73,8 @@ function rentPlot(){
  <path id="cursor" d="M0 4V96" stroke="#656863" stroke-width="1"/>
  <circle id="marker" r="4" stroke="white"/>`;
 }
+const phoneLayout=matchMedia('(max-width:760px)');
+let mobileView='neighborhood';
 function render(){
  const m=Number($('timeline').value),y=m/12;
  const display=run=>{
@@ -81,6 +83,9 @@ function render(){
  };
  results={baseline:display(base),scenario:display(scenario)};
  const s=results.scenario;
+ $('mobile-rent').textContent=money(s.effectiveRent);
+ $('mobile-occupancy').textContent=pct(s.occupancy);
+ $('mobile-added').textContent=num(s.deliveredUnits);
  $('results-year').textContent=m%12?`Year ${Math.floor(y)} · Month ${m%12}`:`Year ${y}`;
 
  $('year').textContent=m%12?y.toFixed(1):String(y).padStart(2,'0');
@@ -133,8 +138,11 @@ function flashResults(keys,before){
  }
  impactAnimations.clear();
  clearTimeout(impactTimer);
- const note=$('impact-note');
- if(!keys.length){note.hidden=true;return;}
+ const note=$('impact-note'),mobileNote=$('mobile-impact');
+ document.querySelectorAll('[data-live-metric]').forEach(card=>{
+   card.classList.toggle('live-affected',keys.includes(card.dataset.liveMetric));
+ });
+ if(!keys.length){note.hidden=true;mobileNote.hidden=true;return;}
  const changed=keys.filter(k=>metrics[k][1](before[k])!==metrics[k][1](results.scenario[k]));
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  for(const key of keys){
@@ -156,8 +164,12 @@ function flashResults(keys,before){
  const shown=names.slice(0,3).join(' · ')+(names.length>3?` · +${names.length-3} more`:'');
  note.textContent=changed.length?`Updated: ${shown}`:`Linked results: ${shown}. No change at this time.`;
  note.hidden=false;
+ mobileNote.textContent=changed.length?`Updated: ${shown}`:`Linked results: ${shown}`;
+ mobileNote.hidden=false;
  impactTimer=setTimeout(()=>{
    note.hidden=true;
+   mobileNote.hidden=true;
+   document.querySelectorAll('.live-affected').forEach(card=>card.classList.remove('live-affected'));
    for(const cell of impactAnimations.keys())cell.classList.remove('impact-static');
    impactAnimations.clear();
  },2400);
@@ -257,20 +269,39 @@ document.addEventListener('keydown',e=>{
    $('focus-scene').focus();
  }
 });
-function view(open){
- builder=open;
- $('workspace').classList.toggle('expanded',open);
- $('scene').hidden=open;
+function view(target,record=true){
+ const isPhone=phoneLayout.matches;
+ if(!isPhone&&target==='results')target='neighborhood';
+ const last=mobileView;
+ mobileView=target;
+ builder=target==='workflow';
+ document.body.dataset.view=target;
+ $('workspace').hidden=isPhone&&target==='results';
+ $('panel').hidden=isPhone&&target!=='results';
+ $('workspace').classList.toggle('expanded',builder);
+ $('scene').hidden=target!=='neighborhood';
  syncScenePanels();
- $('builder').hidden=!open;
- $('flip').ariaPressed=String(open);
- $('neighborhood').ariaPressed=String(!open);
- if(open)workflow.layout();
+ $('builder').hidden=!builder;
+ $('flip').ariaPressed=String(builder);
+ $('neighborhood').ariaPressed=String(target==='neighborhood');
+ $('mobile-results').ariaPressed=String(target==='results');
+ if(isPhone&&target==='results'&&isFolded(folds[1]))applyFold(folds[1],false);
+ if(last!==target)workflow.closeInspector();
+ if(builder)workflow.layout();
+ if(isPhone&&record&&location.hash!=='#'+target)history.pushState(null,'','#'+target);
+ if(isPhone&&last!==target)window.scrollTo(0,0);
  render();
 }
-$('flip').onclick=()=>view(true);
-$('neighborhood').onclick=()=>view(false);
-$('edit').onclick=()=>view(true);
+function viewFromLocation(){
+ const name=location.hash.slice(1);
+ return ['neighborhood','workflow','results'].includes(name)?name:'neighborhood';
+}
+$('flip').onclick=()=>view('workflow');
+$('neighborhood').onclick=()=>view('neighborhood');
+$('mobile-results').onclick=()=>view('results');
+$('edit').onclick=()=>view('workflow');
+window.addEventListener('popstate',()=>view(viewFromLocation(),false));
+phoneLayout.addEventListener('change',()=>view(mobileView,false));
 function play(on){
  clearInterval(timer);timer=null;
  if(on){
@@ -292,4 +323,4 @@ $('timeline').oninput=()=>{play(false);render();};
 $('reset').onclick=()=>{rewind();workflow.reset();};
 workflow.init();
 play(false);
-view(false);
+view(phoneLayout.matches?viewFromLocation():'neighborhood',false);

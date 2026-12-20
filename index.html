@@ -5,15 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Democratizing Policy Simulations</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="workspace.css?v=stack">
-<script defer src="housing-model.js"></script>
-<script defer src="geometry-model.js"></script>
-<script defer src="tenant-points.js?v=units"></script>
-<script defer src="extensions.js"></script>
-<script defer src="display-counts.js?v=stack"></script>
-<script defer src="geometry-view.js?v=stack"></script>
-<script defer src="workflow.js"></script>
-<script defer src="script.js?v=cubes"></script>
+<link rel="stylesheet" href="workspace.css?v=workflow-19">
+
+
+
+
+
+
+
+
+<script defer src="housing-model.js?v=workflow-19"></script>
+<script defer src="geometry-model.js?v=workflow-19"></script>
+<script defer src="tenant-points.js?v=workflow-19"></script>
+<script defer src="extensions.js?v=workflow-19"></script>
+<script defer src="display-counts.js?v=workflow-19"></script>
+<script defer src="geometry-view.js?v=workflow-19"></script>
+<script defer src="workflow.js?v=workflow-19"></script>
+<script defer src="script.js?v=workflow-19"></script>
 </head>
 <body>
 <header class="mast">
@@ -22,30 +30,36 @@
     <button id="play" aria-label="Play simulation"></button>
     <button id="rewind" data-icon="restart" aria-label="Return to year zero"></button>
     <label for="timeline">Year <b id="year">00</b><span> / 20</span></label>
-    <input id="timeline" type="range" min="0" max="240" value="0" aria-label="Simulation timeline">
+    <div class="timeline-track"><input id="timeline" type="range" min="0" max="240" value="0" aria-label="Simulation timeline"></div>
   </div>
-  <button class="primary" id="flip" aria-controls="builder" aria-expanded="false"></button>
+  <nav class="panel-switch" aria-label="Neighborhood panels">
+    <button id="focus-scene" aria-controls="scenario-body report">Fold panels</button>
+  </nav>
+  <nav class="view-switch" aria-label="Simulation views"><button id="neighborhood" aria-pressed="true">Neighborhood</button><button id="flip" aria-controls="builder" aria-pressed="false">Workflow</button></nav>
 </header>
 <main>
   <div id="workspace">
     <section id="summary">
-      <div class="row"><h2>Scenario</h2><button class="plain" id="reset" data-icon="restart" aria-label="Reset policies and time" title="Reset policies and time"></button></div>
-      <p>How does adding housing change who can afford to stay? Test policy combinations over 20 years in a fictional neighborhood.</p>
+      <div class="row"><h2>Scenario</h2><div class="group"><button class="plain" id="reset" data-icon="restart" aria-label="Reset policies and time" title="Reset policies and time"></button><button id="collapse-scenario" class="plain" data-icon="collapse" aria-expanded="true" aria-label="Fold Scenario" aria-controls="scenario-body"></button></div></div>
+      <div id="scenario-body">
+      <div class="scenario-intro">
+        <p>Explore how housing policy shapes a fictional neighborhood over 20 years. See what gets built, how rents change, and which households move in or stay.</p>
+        <p>Use <strong>Add policy</strong> to set rules for construction, affordability, or financing. Play or scrub the timeline to compare your scenario with the same neighborhood under no added policies.</p>
+        <p>As households move in and out, their incomes shape the following year’s local AMI reference, which can change the rent ceiling for set-aside homes.</p>
+      </div>
       <div class="rule"></div>
-      <div class="row"><h3>Active workflow</h3><span id="count"></span></div>
-      <div id="mini"></div>
+      <details class="active-summary" open><summary>Active workflow <span id="count"></span></summary><div id="mini"></div></details>
       <button id="edit" data-icon="plus">Add policy</button>
-      <section class="basis">
-        <h3>Starting conditions</h3>
+      <details class="basis" open>
+        <summary>Starting conditions</summary>
         <dl><dt>City blocks</dt><dd>3 × 3</dd><dt>Original lots</dt><dd>180</dd><dt>Housing units</dt><dd>1,000</dd><dt>Households</dt><dd>800</dd><dt>Occupancy</dt><dd>80%</dd></dl>
         <small>Illustrative model, not a forecast.</small>
-      </section>
+      </details>
+      </div>
     </section>
     <section id="scene" aria-label="3D neighborhood">
       <div class="sceneTop row">
-        <select id="building-color" aria-label="Building color"><option value="tenants">Tenant mix</option><option value="affordable">Affordable density</option></select>
         <div class="group">
-          <button id="tenant-mode" data-icon="cloud" aria-pressed="false">AMI cloud</button>
           <button id="compare" data-icon="split" aria-pressed="false">Compare</button>
         </div>
       </div>
@@ -53,7 +67,6 @@
         <div id="labels" hidden><span>No policy</span><span>Your scenario</span></div>
         <div id="cohorts" hidden><button id="original" aria-pressed="true">Original</button><button id="new" aria-pressed="true">New</button></div>
         <canvas id="city" tabindex="0" aria-label="Drag or use arrows to rotate, scroll or use plus and minus to zoom, click to inspect a building. Enter selects the first building."></canvas>
-        <div class="mapkey"><span id="keyA"></span><i></i><span id="keyB"></span></div>
         <div class="camera group">
           <button data-icon="left" id="rotate-left" aria-label="Rotate left"></button>
           <button data-icon="right" id="rotate-right" aria-label="Rotate right"></button>
@@ -68,37 +81,46 @@
           <small>From bottom to top: original, new, vacant. Bands show the mix, not actual apartment locations.</small>
         </section>
       </div>
-      <small id="guide"></small>
-      <div id="composition"></div>
+      <small id="guide"></small><small id="completion-key" hidden></small>
+      <div id="composition">
+        <div id="composition-counts"></div>
+        <div class="mapkey"><label class="scene-setting">Building color <select id="building-color" aria-label="Building color"><option value="tenants">Tenant mix</option><option value="affordable">Affordable density</option></select></label><span id="keyA"></span><i aria-hidden="true"></i><span id="keyB"></span></div>
+      </div>
     </section>
     <section id="builder" hidden aria-label="Workflow builder">
       <div class="libraries"><div><h3>Policy library</h3><div id="policies"></div></div><div><h3>Geometry</h3><div id="geometry"></div></div></div>
       <div class="row flowhead"><h2>Policy workflow</h2><button id="clear" data-icon="restart">Clear policies</button></div>
-      <div id="board"><div id="network"></div></div>
-      <div id="editor"></div>
+      <p class="workflow-help">Click a library rule to add it. Use × on an active rule to remove it. New Construction and Set-aside stay visible when off.</p><div class="diagram-legend" aria-label="Workflow legend">
+        <span><i class="swatch pale"></i>Available in library</span><span><i class="swatch solid"></i>Active rule</span>
+        <span><i class="swatch policy"></i>Money &amp; affordability</span><span><i class="swatch geometry"></i>Geometry</span>
+        <span><i class="swatch decision"></i>Construction decision</span><span><i class="swatch input"></i>Editable assumption</span>
+        <span><i class="swatch result"></i>Model result</span>
+      </div><div class="builder-body"><div id="board"><div id="network"></div></div><div id="editor"></div></div>
     </section>
   </div>
   <aside id="panel">
     <div class="row"><h2>Results</h2><button id="collapse" class="plain" data-icon="collapse" aria-expanded="true" aria-label="Toggle results" aria-controls="report"></button></div>
     <div id="report">
-      <div class="tabs"><button id="metrics" aria-pressed="true" data-icon="table">Metrics</button><button id="graphs" aria-pressed="false" data-icon="bars">Graphs</button></div>
-      <div class="rentSummary">
-        <h3>Average monthly rent</h3>
-        <div class="row"><strong id="rent"></strong><span id="warning"></span></div>
+      <p id="results-year"></p>
+      <p id="impact-note" aria-live="polite" hidden></p>
+      <section class="rent-trend" aria-labelledby="rent-trend-title"><h3 id="rent-trend-title">Rent trend</h3>
         <svg id="plot" viewBox="0 0 280 100" role="img" aria-label="Twenty-year average rent trajectories"></svg>
-        <div class="row axis"><span>Yr 0</span><span>10</span><span>20</span></div>
+        <div class="row axis"><span>Year 0</span><span>10</span><span>20</span></div>
         <div class="plotKey"><span>Scenario</span><span>No policy</span></div>
-        <label class="row">Rent target <span class="field">$ <input id="target" aria-label="Monthly rent target in dollars" type="number" min="1" max="99999" step="50" value="3500"></span></label>
-      </div>
+        <div class="rent-intervention">
+          <label class="row"><span><input id="rent-lock" type="checkbox"> Fix market rent</span><span class="field">$ <input id="target" aria-label="Fixed monthly market rent in dollars" type="number" min="1" max="99999" step="1" value="3500"></span></label>
+          <p id="rent-lock-help">Applies to the scenario from Year 0. Set-aside rents can be lower.</p>
+        </div>
+      </section>
       <div id="figures"></div>
-      <section id="charts" hidden><select id="metric" aria-label="Graph metric"></select><div id="bars"></div><p>Both scenarios use the same scale, starting at zero.</p></section>
+      <details id="charts"><summary>Compare a metric</summary><select id="metric" aria-label="Graph metric"></select><div id="bars"></div><p>Both scenarios use the same scale, starting at zero.</p></details>
       <details><summary>Sources &amp; assumptions</summary>
         <p>Synthetic geometry. Provisional Ridgewood income bands from the team. Rent starts at $1,648 and grows 8.3% a year plus demand pressure. Incomes grow 3.3%; 60 applicants arrive each year.</p>
         <p>Building capacity follows starting floor area and completed additions. Original households keep their modeled space until their income group loses households. New arrivals fill available space, oldest vacancies first. Gray means vacant in the model.</p>
-        <p>The model keeps fractional units and households when applying percentages. Counts are rounded together for display; rates and prices use the original values. Cubes illustrate the mix, not individual apartments. Locations are illustrative, and exits are not measured evictions. The rent target is a reference, not a price control.</p>
-        <p>The AMI cloud uses the original $120,100 regional reference. The set-aside uses an illustrative $82,400 local reference. Both rise with modeled incomes, so the bands remain at fixed heights.</p>
+        <p>The model keeps fractional units and households when applying percentages. Counts are rounded together for display; rates and prices use the original values. Cubes illustrate the mix, not individual apartments. Locations are illustrative, and exits are not measured evictions. Fix market rent overrides market rent from Year 0 in the scenario. The permit trigger still uses the modeled average rent.</p>
+        <p>The modeled local AMI starts at $82,400. Each year, it moves in proportion to the prior year-end median income of occupied households relative to the starting median. If the neighborhood is empty, it holds its previous value. The set-aside uses that reference for the following year.</p>
         <p>Click a workflow node to see its calculation. The original project describes the base model; this preview adds vertical extensions.</p>
-        <a target="_blank" rel="noopener" href="https://github.com/essentiallee/SMT_finalProject_supplyDemand#readme">Original project README ↗</a>
+        <a target="_blank" rel="noopener" href="https://github.com/essentiallee/SMT_finalProject_supplyDemand#readme">Model README ↗</a>
       </details>
     </div>
   </aside>

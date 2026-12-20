@@ -23,17 +23,32 @@ const money=n=>'$'+Math.round(n).toLocaleString('en-US');
 const pct=n=>n.toFixed(1)+'%';
 const metrics={
  effectiveRent:['Average rent',money],rent:['Market rent',money],apartmentPrice:['Apartment value',money],
+ localAmi:['Local AMI reference',money],medianIncome:['Median household income',n=>n===null?'—':money(n)],
  occupancy:['Occupancy',pct],retention:['Originals retained',pct],exits:['Original exits',num],
  newcomerShare:['New tenant share',pct],burdened:['Rent burdened',pct],waiting:['Unmet demand',num],
- units:['Housing units',num],protectedUnits:['Set-aside units',num],extended:['Buildings extended',num],
- approved:['Permits this year',num],pending:['In construction',num],far:['Built FAR',v=>v.toFixed(2)],area:['Floor area (m²)',num],
+ deliveredUnits:['New units completed',num],units:['Housing units',num],protectedUnits:['Set-aside units',num],extended:['Buildings extended',num],
+ completed:['Buildings completed this year',num],approved:['Permits this year',num],pending:['In construction',num],far:['Built FAR',v=>v.toFixed(2)],area:['Floor area (m²)',num],
  original:['Original households',num],newcomers:['New households',num],vacant:['Vacant units',num]
 };
 const base=Extensions.simulate();
-let scenario=base, results, target=3500, builder=false, timer=null;
-const legend='<div class="cols"><span></span><span>No policy</span><span>Scenario</span></div>';
-$('figures').innerHTML=legend+Object.entries(metrics).map(([k,[label]])=>
- (k==='units'?'<h3>Spatial results</h3>':'')+`<div class="cols"><span>${label}</span><span id="base-${k}"></span><b id="live-${k}"></b></div>`).join('');
+let scenario=base, results, target=3500, scenarioPolicies={}, builder=false, timer=null;
+const primaryResultGroups=[
+ ['Rents & value',['effectiveRent','rent','apartmentPrice']],
+ ['Households & affordability',['occupancy','original','retention','newcomers','newcomerShare','exits','medianIncome','localAmi','burdened','waiting']],
+ ['Housing stock',['units','vacant','protectedUnits','far','area']],
+ ['Construction',['approved','pending','completed','extended','deliveredUnits']]
+];
+const metricAccent=Object.fromEntries(primaryResultGroups.flatMap(([group,keys])=>
+ keys.map(k=>[k,group==='Rents & value'?'money':group==='Construction'||k==='far'||k==='area'?'construction':'effect'])));
+const notableThreshold={far:.1,area:100,original:10,newcomers:10,exits:10,waiting:10,vacant:10,units:5};
+const resultLabels={
+ effectiveRent:'Average monthly rent',apartmentPrice:'Value per home',original:'Original households remaining',
+ approved:'Buildings permitted this year',pending:'Buildings under construction',
+ completed:'Buildings completed this year',deliveredUnits:'New homes completed to date'
+};
+const resultRow=k=>`<tr><th scope="row">${resultLabels[k]??metrics[k][0]}</th><td id="base-${k}"></td><td id="live-${k}" data-category="${metricAccent[k]}"></td></tr>`;
+$('figures').innerHTML=`<table aria-label="Results for the selected year"><thead><tr><th scope="col">Measure</th><th scope="col">No policy</th><th scope="col">Scenario</th></tr></thead>
+ ${primaryResultGroups.map(([title,keys])=>`<tbody><tr class="result-group group-${metricAccent[keys[0]]}"><th scope="rowgroup" colspan="3">${title}</th></tr>${keys.map(resultRow).join('')}</tbody>`).join('')}</table>`;
 $('metric').innerHTML='<option value="households">Household composition</option>'+Object.entries(metrics).map(([k,[l]])=>`<option value="${k}">${l}</option>`).join('');
 function bars(){
  const keys=$('metric').value==='households'?['original','newcomers','vacant']:[$('metric').value];
@@ -43,15 +58,18 @@ function bars(){
    return `<div class="row"><span>${side==='scenario'?'Scenario':'No policy'}</span><b>${metrics[k][1](value)}</b></div><div class="track ${k}"><i class="${side}" style="width:${100*value/max}%"></i></div>`;
  }).join('')).join('');
 }
+function rentScale(){
+ return Math.max($('rent-lock').checked?target:0,...[base,scenario].flatMap(run=>run.history.map(s=>s.effectiveRent)))*1.08;
+}
 function rentPlot(){
- const scale=Math.max(target,base.at(20).effectiveRent,scenario.at(20).effectiveRent)*1.08;
+ const scale=rentScale();
  const y=v=>96-94*v/scale, x=m=>3+274*m/240;
  const line=run=>run.history.map((s,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(s.effectiveRent).toFixed(1)).join('');
  $('plot').innerHTML=`
  <path d="M3 4V96H277M140 4V96M277 4V96M3 50H277" stroke="#dedfd9" fill="none"/>
  <path d="${line(base)}" stroke="#969c9a" stroke-dasharray="4 3" stroke-width="2" fill="none"/>
- <path d="${line(scenario)}" fill="none" stroke="#292d2b" stroke-width="2"/>
- <path d="M3 ${y(target)}h274" stroke="#b14c3e" stroke-dasharray="5 4" stroke-width="1.4"/>
+ <path d="${line(scenario)}" fill="none" stroke="#a16d49" stroke-width="2"/>
+ ${$('rent-lock').checked?`<path d="M3 ${y(target)}h274" stroke="#8b4a22" stroke-dasharray="5 4" stroke-width="1.4"/><text x="8" y="${Math.max(9,y(target)-4)}" font-size="8" fill="#7a431d">Fixed market rent</text>`:''}
  <path id="cursor" d="M0 4V96" stroke="#656863" stroke-width="1"/>
  <circle id="marker" r="4" stroke="white"/>`;
 }
@@ -62,58 +80,196 @@ function render(){
    return {...raw,...DisplayCounts.totals(raw)};
  };
  results={baseline:display(base),scenario:display(scenario)};
- const s=results.scenario, over=s.effectiveRent>target;
+ const s=results.scenario;
+ $('results-year').textContent=m%12?`Year ${Math.floor(y)} · Month ${m%12}`:`Year ${y}`;
+
  $('year').textContent=m%12?y.toFixed(1):String(y).padStart(2,'0');
  $('timeline').ariaValueText='Year '+Math.floor(y)+', month '+m%12;
  $('timeline').style.setProperty('--progress',100*m/240+'%');
- $('rent').textContent=money(s.effectiveRent);
- $('warning').textContent=over?'Above target':'Within target';
- $('rent').parentElement.classList.toggle('over',over);
  const x=3+274*m/240;
  $('cursor').setAttribute('transform','translate('+x+' 0)');
  $('marker').setAttribute('cx',x);
- $('marker').setAttribute('cy',96-94*s.effectiveRent/(Math.max(target,base.at(20).effectiveRent,scenario.at(20).effectiveRent)*1.08));
- $('marker').setAttribute('fill',over?'#af3126':'#292d2b');
+ $('marker').setAttribute('cy',96-94*s.effectiveRent/rentScale());
+ $('marker').setAttribute('fill','#a16d49');
  for(const [k,[,fmt]] of Object.entries(metrics)){
    $('base-'+k).textContent=fmt(results.baseline[k]);
-   $('live-'+k).textContent=fmt(s[k]);
+   const cell=$('live-'+k);
+   cell.textContent=fmt(s[k]);
+   const delta=s[k]===null||results.baseline[k]===null?0:Math.abs(s[k]-results.baseline[k]);
+   const minimum=notableThreshold[k]??(fmt===pct?2:fmt===money?Math.max(50,Math.abs(results.baseline[k])*.05):1);
+   cell.dataset.change=delta>=minimum?metricAccent[k]:'';
+   if(cell.dataset.change)cell.title='Notable difference from no policy at this year';
+   else cell.removeAttribute('title');
  }
- $('live-effectiveRent').classList.toggle('over',over);
- if(!$('charts').hidden)bars();
+ if($('charts').open)bars();
  if(builder)workflow.update(s);
  else city.render(results,{baseline:base,scenario});
 }
-function recompute(p){
- scenario=Extensions.simulate(p);
- rentPlot();render();
+const constructionResults=['approved','pending','completed','extended','deliveredUnits','units','far','area'];
+const financeResults=['apartmentPrice'];
+const directResults={
+ construction:constructionResults, density:constructionResults, height:constructionResults, far:constructionResults,
+ lots:constructionResults, trigger:constructionResults, threshold:constructionResults, chance:constructionResults,
+ cap:constructionResults, lag:constructionResults,
+ land:constructionResults,labor:constructionResults,materials:constructionResults,
+ affordable:['protectedUnits','effectiveRent'],ami:['effectiveRent'],
+ interest:financeResults,ltv:financeResults,mortgage:financeResults,tax:financeResults,
+ subsidy:['original','newcomers','retention','exits','occupancy','burdened','waiting']
+};
+const impactAnimations=new Map();
+let impactTimer;
+function affectedResults(edits,beforePolicies,afterPolicies){
+ const keys=new Set(edits.flatMap(edit=>directResults[edit]??[]));
+ const usesFeasibility=[beforePolicies,afterPolicies].some(p=>p.enabled&&(p.land+p.labor+p.materials)>0);
+ if(usesFeasibility&&edits.some(key=>['affordable','ami','interest','ltv','mortgage','tax'].includes(key))){
+   constructionResults.forEach(key=>keys.add(key));
+ }
+ return [...keys];
 }
-$('target').oninput=()=>{
+function flashResults(keys,before){
+ for(const [cell,animation] of impactAnimations){
+   animation?.cancel();
+   cell.classList.remove('impact-static');
+ }
+ impactAnimations.clear();
+ clearTimeout(impactTimer);
+ const note=$('impact-note');
+ if(!keys.length){note.hidden=true;return;}
+ const changed=keys.filter(k=>metrics[k][1](before[k])!==metrics[k][1](results.scenario[k]));
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ for(const key of keys){
+   const cell=$('live-'+key);
+   const strength=changed.includes(key)?'46%':'23%';
+   if(reduced||!cell.animate){
+     cell.classList.add('impact-static');
+     impactAnimations.set(cell,null);
+     continue;
+   }
+   const accent=getComputedStyle(cell).getPropertyValue('--accent').trim();
+   const resting=getComputedStyle(cell).backgroundColor;
+   impactAnimations.set(cell,cell.animate([
+     {backgroundColor:`color-mix(in srgb,${accent} ${strength},${resting})`},
+     {backgroundColor:resting}
+   ],{duration:900,easing:'cubic-bezier(.2,.7,.25,1)'}));
+ }
+ const names=(changed.length?changed:keys).map(k=>resultLabels[k]??metrics[k][0]);
+ const shown=names.slice(0,3).join(' · ')+(names.length>3?` · +${names.length-3} more`:'');
+ note.textContent=changed.length?`Updated: ${shown}`:`Linked results: ${shown}. No change at this time.`;
+ note.hidden=false;
+ impactTimer=setTimeout(()=>{
+   note.hidden=true;
+   for(const cell of impactAnimations.keys())cell.classList.remove('impact-static');
+   impactAnimations.clear();
+ },2400);
+}
+function recompute(p,edits=[]){
+ const before=results?.scenario;
+ const beforePolicies=scenarioPolicies;
+ scenarioPolicies=p;
+ scenario=Extensions.simulate({...p,fixedRent:$('rent-lock').checked?target:undefined});
+ rentPlot();render();
+ if(before&&edits.length)flashResults(affectedResults(edits,beforePolicies,p),before);
+}
+$('rent-lock').onchange=()=>recompute(scenarioPolicies);
+$('target').onchange=()=>{
  const n=$('target').valueAsNumber;
- if(n>=1&&n<=99999){target=n;rentPlot();render();}
+ if($('target').validity.valid&&Number.isFinite(n)){
+   target=n;
+   $('rent-lock').checked=true;
+   recompute(scenarioPolicies);
+ }else $('target').value=target;
 };
-$('target').onchange=()=>$('target').value=target;
 $('metric').onchange=bars;
-for(const mode of ['metrics','graphs'])$(mode).onclick=()=>{
- $('metrics').ariaPressed=String(mode==='metrics');
- $('graphs').ariaPressed=String(mode==='graphs');
- $('figures').hidden=mode==='graphs';$('charts').hidden=mode==='metrics';bars();
+$('charts').ontoggle=()=>{if($('charts').open)bars();};
+const folds=[
+ ['summary','scenario-body','collapse-scenario','Scenario'],
+ ['panel','report','collapse','Results']
+];
+const foldAnimations=new WeakMap();
+function isFolded([,,button]){return $(button).ariaExpanded==='false';}
+function applyFold([panelId,bodyId,buttonId,label],folded){
+ const panel=$(panelId),body=$(bodyId),button=$(buttonId);
+ if(isFolded([panelId,bodyId,buttonId])===folded)return;
+ const before=panel.getBoundingClientRect();
+ for(const animation of foldAnimations.get(panel)??[])animation.cancel();
+ button.ariaExpanded=String(!folded);
+ button.ariaLabel=`${folded?'Unfold':'Fold'} ${label}`;
+ button.title=button.ariaLabel;
+ const commit=()=>{
+   body.hidden=folded;
+   body.inert=folded;
+   panel.classList.toggle('collapsed',folded);
+ };
+ if(builder||!panel.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+   commit();
+   return;
+ }
+ const movement=panelId==='summary'?-8:8;
+ const animations=[];
+ foldAnimations.set(panel,animations);
+ const resize=()=>{
+   commit();
+   const after=panel.getBoundingClientRect();
+   const motion=panel.animate([
+     {width:before.width+'px',height:before.height+'px'},
+     {width:after.width+'px',height:after.height+'px'}
+   ],{duration:240,easing:'cubic-bezier(.24,.68,.32,1)'});
+   animations.push(motion);
+ };
+ if(folded&&!body.hidden){
+   body.inert=true;
+   if(body.contains(document.activeElement))button.focus();
+   const exit=body.animate([{opacity:1,transform:'translateX(0)'},{opacity:0,transform:`translateX(${movement}px)`}],
+     {duration:115,easing:'ease-out',fill:'forwards'});
+   animations.push(exit);
+   exit.finished.then(()=>{resize();exit.cancel();},()=>{});
+ }else{
+   resize();
+   animations.push(body.animate([
+     {opacity:0,transform:`translateX(${movement}px)`},
+     {opacity:1,transform:'translateX(0)'}
+   ],{duration:225,delay:30,easing:'ease-out',fill:'backwards'}));
+ }
+}
+function bothFolded(){return folds.every(isFolded);}
+function syncFoldControl(){
+ $('focus-scene').textContent=bothFolded()?'Unfold panels':'Fold panels';
+}
+for(const fold of folds){
+ const [,,button]=fold;
+ $(button).onclick=()=>{applyFold(fold,!isFolded(fold));syncFoldControl();};
+}
+function syncScenePanels(){
+ document.body.classList.toggle('neighborhood-view',!builder);
+ document.querySelector('.panel-switch').hidden=builder;
+ $('summary').hidden=builder;
+ syncFoldControl();
+}
+$('focus-scene').onclick=()=>{
+ const fold=!bothFolded();
+ folds.forEach(panel=>applyFold(panel,fold));
+ syncFoldControl();
 };
-$('collapse').onclick=()=>{
- $('report').hidden=!$('report').hidden;
- $('collapse').ariaExpanded=String(!$('report').hidden);
- $('panel').classList.toggle('collapsed',$('report').hidden);
-};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!builder&&bothFolded()){
+   folds.forEach(panel=>applyFold(panel,false));
+   syncFoldControl();
+   $('focus-scene').focus();
+ }
+});
 function view(open){
  builder=open;
  $('workspace').classList.toggle('expanded',open);
- $('scene').hidden=$('summary').hidden=open;
+ $('scene').hidden=open;
+ syncScenePanels();
  $('builder').hidden=!open;
- $('flip').ariaExpanded=String(open);
- $('flip').innerHTML=open?icon('cube')+'View neighborhood':icon('flow')+'Build workflow';
+ $('flip').ariaPressed=String(open);
+ $('neighborhood').ariaPressed=String(!open);
  if(open)workflow.layout();
  render();
 }
-$('flip').onclick=()=>view(!builder);
+$('flip').onclick=()=>view(true);
+$('neighborhood').onclick=()=>view(false);
 $('edit').onclick=()=>view(true);
 function play(on){
  clearInterval(timer);timer=null;
@@ -127,6 +283,7 @@ function play(on){
  }
  $('play').innerHTML=icon(on?'pause':'play');
  $('play').ariaLabel=on?'Pause simulation':'Play simulation';
+ render();
 }
 function rewind(){play(false);$('timeline').value=0;render();}
 $('rewind').onclick=rewind;

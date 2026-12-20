@@ -1,11 +1,11 @@
- 'use strict';
+'use strict';
 // Deterministic monthly scenario model. All behavioral parameters are illustrative.
 const HousingModel = (() => {
   const defaults = Object.freeze({ units: 1000, occupancy: .8, rent: 1648,
-    annualRentGrowth: .083, incomeGrowth: .033, annualArrivals: 60,
+    annualRentGrowth: .083, incomeGrowth: .033, annualArrivals: 60, localAmiBase: 82400,
     pressureThreshold: .05, pressureSlope: .20, maxPremium: .10,
     constructionLag: 3, annualBuildLimit: 50, marketInterest: 5,
-    loanYears: 30, loanToValue: .8, operatingExpenseShare: .30, equityYield: .06 });
+    loanYears: 30, loanToValue: .8, annualTax: 0, operatingExpenseShare: .30, equityYield: .06 });
   const shares = [19.1, 15.6, 24.2, 18.7, 12.9, 9.6];
   // Provisional local incomes inferred from table's affordable rents (30% income rule).
   // Open-ended upper band uses an explicit illustrative representative income.
@@ -17,9 +17,9 @@ const HousingModel = (() => {
     const c={...defaults,...config};
     const monthlyRate=annualInterest/100/12, months=c.loanYears*12;
     const mortgageConstant=monthlyRate===0 ? 12/months : 12*monthlyRate/(1-(1+monthlyRate)**(-months));
-    const netOperatingIncome=monthlyRent*12*occupancy*(1-c.operatingExpenseShare);
+    const netOperatingIncome=monthlyRent*12*occupancy*(1-c.operatingExpenseShare)-c.annualTax;
     const requiredYield=c.loanToValue*mortgageConstant+(1-c.loanToValue)*c.equityYield;
-    return {apartmentPrice:netOperatingIncome/requiredYield, netOperatingIncome, mortgageConstant, requiredYield};
+    return {apartmentPrice:Math.max(0,netOperatingIncome)/requiredYield, netOperatingIncome, mortgageConstant, requiredYield};
   }
   function simulate(policies = {}, config = {}) {
     const c = {...defaults, ...config};
@@ -27,8 +27,20 @@ const HousingModel = (() => {
     const initialOriginal = sum(original);
     const newcomers = incomes.map(() => 0);
     const waiting = incomes.map(() => 0);
+    function medianIncome(year){
+      const occupied=sum(original)+sum(newcomers);
+      if(!occupied)return null;
+      let cumulative=0;
+      for(let i=0;i<incomes.length;i++){
+        cumulative+=original[i]+newcomers[i];
+        if(cumulative>=occupied/2)return incomes[i]*(1+c.incomeGrowth)**year;
+      }
+      return incomes.at(-1)*(1+c.incomeGrowth)**year;
+    }
+    const startingMedian=medianIncome(0);
+    let localAmi=c.localAmiBase;
     const entrantShares = [0, .02, .08, .25, .35, .30];
-    let units = c.units, rent = c.rent, cumulativeArrivals = 0;
+    let units = c.units, rent = policies.fixedRent ?? c.rent, cumulativeArrivals = 0;
     const capacity = c.units*(1+(policies.density || 0)/100);
     const history = [];
     // The spatial run supplies completions instead of the legacy, non-spatial growth curve.
@@ -37,7 +49,7 @@ const HousingModel = (() => {
       const growth = (1+c.incomeGrowth)**year;
       const protectedShare = plan ? plan.protectedUnits/units : (policies.affordable || 0)/100;
       const support = 1+(policies.subsidy || 0)/100;
-      const protectedRent = (plan ? plan.rentLimit : c.rent)*growth;
+      const protectedRent=plan?localAmi*plan.amiTarget*.30/12:c.rent*growth;
       const effectiveRent = rent*(1-protectedShare)+Math.min(rent,protectedRent)*protectedShare;
       const occupied = sum(original)+sum(newcomers);
       let burdened = 0, incomeTotal = 0;
@@ -48,7 +60,7 @@ const HousingModel = (() => {
       });
       const interestRate=policies.interest ?? c.marketInterest;
       const valuation=apartmentValuation(effectiveRent,occupied/units,interestRate,c);
-      return {...valuation, ...(plan && plan.stats()), interestRate, year, units, rent, effectiveRent, original:sum(original), newcomers:sum(newcomers),
+      return {...valuation, ...(plan && plan.stats()), interestRate, year, units, rent, effectiveRent, localAmi, protectedRent, medianIncome:medianIncome(year), original:sum(original), newcomers:sum(newcomers),
         retention:sum(original)/initialOriginal*100, occupied, occupancy:occupied/units*100,
         newcomerShare:occupied ? sum(newcomers)/occupied*100 : 0,
         burdened:occupied ? burdened/occupied*100 : 0, waiting:sum(waiting), cumulativeArrivals,
@@ -59,12 +71,17 @@ const HousingModel = (() => {
     history.push(snapshot(0));
     for(let month=1;month<=240;month++) {
       const year=month/12;
+      // The prior year's final household mix sets the following year's reference.
+      if(month>1&&month%12===1){
+        const priorMedian=medianIncome((month-1)/12);
+        if(priorMedian!==null&&startingMedian)localAmi=c.localAmiBase*priorMedian/startingMedian;
+      }
       // Higher-income applicants enter a queue; unserved applicants may leave it.
       incomes.forEach((_,i) => { waiting[i] *= (1-.25)**(1/12); waiting[i] += c.annualArrivals/12*entrantShares[i]; });
       cumulativeArrivals += c.annualArrivals/12;
       const pressure = Math.max(0,(sum(original)+sum(newcomers)+sum(waiting))/units-1-c.pressureThreshold);
       const premium = Math.min(c.maxPremium,pressure*c.pressureSlope);
-      rent *= (1+c.annualRentGrowth+premium)**(1/12);
+      if(policies.fixedRent==null)rent *= (1+c.annualRentGrowth+premium)**(1/12);
       if(plan) {
         if(month%12===0) units += plan.step(year,snapshot(year,premium));
       } else if(year>c.constructionLag && units<capacity) {
@@ -97,7 +114,7 @@ const HousingModel = (() => {
     const low=Math.floor(position), high=Math.ceil(position), fraction=position-low;
     const result={...history[low]};
     Object.keys(result).forEach(key => {
-      if('extended' in result && ['units','extended','pending','protectedUnits','approved','area'].includes(key)) return;
+      if('extended' in result && ['units','extended','pending','protectedUnits','approved','area','localAmi','protectedRent'].includes(key)) return;
       if(typeof result[key]==='number') result[key]+= (history[high][key]-result[key])*fraction;
       else if(Array.isArray(result[key])) result[key]=result[key].map((v,i)=>v+(history[high][key][i]-v)*fraction);
     });

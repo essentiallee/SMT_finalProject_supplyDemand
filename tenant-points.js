@@ -140,9 +140,9 @@
     };
   }
   function color(share,shade=1) {
-    if(share===null)return `rgb(${[207,214,221].map(c=>Math.round(c*shade)).join(',')})`;
-    const t=Math.max(0,Math.min(1,share));
-    return `rgb(${[178,239,53].map((c,i)=>Math.round((c+([54,139,250][i]-c)*t)*shade)).join(',')})`;
+    const mix=share===null?174:223+(80-223)*Math.max(0,Math.min(1,share));
+    const channel=Math.round(mix*shade);
+    return `rgb(${channel},${channel},${channel})`;
   }
   const api={placement,color};if(typeof module!=='undefined')module.exports=api;else root.TenantPoints=api;
 })(globalThis);

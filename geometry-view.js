@@ -23,9 +23,23 @@ const city=(()=>{
    el('cohorts').hidden=!cloud;
    el('stage').classList.toggle('cloud',cloud);
    const mix=el('building-color').value==='tenants';
+   const changes=new Map();
+   const baselineBuildings=layers.baseline.buildings;
+   for(const current of layers.scenario.buildings.values()){
+     const prior=baselineBuildings.get(current.b.id);
+     if(!prior)continue;
+     const built=current.b.floors>prior.b.floors;
+     const occupancyDelta=Math.abs(current.total/current.b.units-prior.total/prior.b.units);
+     const mixDelta=current.share!==null&&prior.share!==null?Math.abs(current.share-prior.share):0;
+     const effect=occupancyDelta>=.15||mixDelta>=.15||current.b.protectedUnits>prior.b.protectedUnits;
+     if(built||effect)changes.set(current.b.id,built?'construction':'effect');
+   }
+   const labels=new Set(changes.values());
+   el('completion-key').hidden=!labels.size;
+   el('completion-key').innerHTML=[labels.has('construction')?'<span class="change-construction">Added floors</span>':'',labels.has('effect')?'<span class="change-effect">Household or affordability change</span>':''].join('');
    el('keyA').textContent=mix?'Original':'0%';
    el('keyB').textContent=mix?'New tenants':'50%+ reserved';
-   el('stage').classList.toggle('affordable',!mix);
+   el('composition').classList.toggle('affordable',!mix);
    el('guide').textContent=cloud?'Height = income as % of regional AMI · 1 point per displayed household':'Drag to rotate · Scroll to zoom · Select a building to inspect';
    if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
      canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
@@ -36,34 +50,39 @@ const city=(()=>{
      const dx=side==='scenario'&&comparing&&!vertical?width:0,dy=side==='scenario'&&vertical?height:0;
      ctx.save();ctx.setTransform(dpr,0,0,dpr,dx*dpr,dy*dpr);
      ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
-     drawScene(side,width,height,dx,dy,mix);
+     drawScene(side,width,height,dx,dy,mix,changes);
      ctx.restore();
    }
    const s=results.scenario;
-   el('composition').innerHTML='<div class="row"><h3>Household composition</h3><small>Scenario</small></div>'+
+   el('composition-counts').innerHTML='<div class="row"><h3>Household composition</h3><small>Scenario</small></div>'+
      '<div class="stack">'+['original','newcomers','vacant'].map(k=>'<i style="width:'+100*s[k]/s.units+'%"></i>').join('')+'</div>'+
      '<div class="row compositionLabels">'+['Original','New','Vacant'].map((label,i)=>'<span>'+label+' <b>'+num([s.original,s.newcomers,s.vacant][i])+'</b></span>').join('')+'</div>';
    inspect();
  }
- function drawScene(side,W,H,dx,dy,mix){
+ function drawScene(side,W,H,dx,dy,mix,changes){
    const snapshot=results[side],bs=[...snapshot.buildings];
    const scale=Math.max(.02,Math.min(W/(cloud?570:528),H/(cloud?550:318)))*zoom;
    const co=Math.cos(angle),si=Math.sin(angle);
    const project=(x,y,z=0)=>{x-=170;y-=140;return [W/2+(x*co-y*si)*scale,H*.5+((cloud?89:10)+(x*si+y*co)*.52-z)*scale];};
-    function poly(vertices, color, b, unassigned=false) {
+    function poly(vertices, color, b, unassigned=false, roof=false) {
       const points = vertices.map(v => project(...v));
       ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath();
-      ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = b?.id === selected ? '#35495c' : unassigned ? '#454e52' : '#39484177'; ctx.lineWidth = b?.id === selected ? 1.6 : unassigned ? 1 : .45; ctx.stroke();
+      const change=roof&&side==='scenario'&&changes.get(b?.id);
+      const outline=change==='construction'?'#8a6da3':change==='effect'?'#5e876f':null;
+      ctx.fillStyle=color; ctx.fill();
+      ctx.strokeStyle=outline||(b?.id===selected?'#606060':unassigned?'#757575':'#66666688');
+      ctx.lineWidth=b?.id===selected?1.8:outline?1.5:unassigned?.9:.45;
+      ctx.stroke();
       if (b) hits.push({points:points.map(([x,y])=>[x+dx,y+dy]),b});
     }
-    poly([[-16,-16],[356,-16],[356,296],[-16,296]], '#c9cdca');
-    for (let y = 0; y < SpatialModel.layout.rows; y++) for (let x = 0; x < SpatialModel.layout.columns; x++) poly([[x*120-3,y*100-3],[x*120+103,y*100-3],[x*120+103,y*100+83],[x*120-3,y*100+83]], '#f1f1eb');
+    poly([[-16,-16],[356,-16],[356,296],[-16,296]], '#c4c4c4');
+    for (let y = 0; y < SpatialModel.layout.rows; y++) for (let x = 0; x < SpatialModel.layout.columns; x++) poly([[x*120-3,y*100-3],[x*120+103,y*100-3],[x*120+103,y*100+83],[x*120-3,y*100+83]], '#dcdcdc');
 
     const {points:all,buildings:composition}=layers[side];
     bs.sort((a,b) => ((a.x+a.w/2)*si+(a.y+a.d/2)*co)-((b.x+b.w/2)*si+(b.y+b.d/2)*co));
     if(!cloud)for(const {x,y,w,d,h} of bs){
       const shadow=h*.24;
-      poly([[x,y],[x+w,y],[x+w+shadow,y+shadow*.5],[x+w+shadow,y+d+shadow*.5],[x+shadow,y+d+shadow*.5],[x,y+d]],'#26302723');
+      poly([[x,y],[x+w,y],[x+w+shadow,y+shadow*.5],[x+w+shadow,y+d+shadow*.5],[x+shadow,y+d+shadow*.5],[x,y+d]],'#30303023');
     }
     for(const b of bs){
       const {x,y,w,d,h}=b;
@@ -75,7 +94,7 @@ const city=(()=>{
       // Swapping these tests renders back faces and makes the boxes look broken.
       poly(co < 0 ? faces[0] : faces[2], fill(.75), b,unassigned);
       poly(si > 0 ? faces[1] : faces[3], fill(.90), b,unassigned);
-      poly([[x,y,h],[x+w,y,h],[x+w,y+d,h],[x,y+d,h]], fill(), b,unassigned);
+      poly([[x,y,h],[x+w,y,h],[x+w,y+d,h],[x,y+d,h]], fill(), b,unassigned,true);
       // Draw only exposed seams rather than thousands of hidden boxes.
       // 3 x 12 cells per floor follows the footprint's 1:4 proportions.
       if(scale>.66){
@@ -94,7 +113,7 @@ const city=(()=>{
           const v=y+d*i/(4*columns);
           line([bx,v,0],[bx,v,h]);line([x,v,h],[x+w,v,h]);
         }
-        ctx.strokeStyle=scale<1?'#1c323224':'#1c323240';
+        ctx.strokeStyle=scale<1?'#30303024':'#30303040';
         ctx.lineWidth=Math.min(.85,.35+scale*.13);
         ctx.stroke();
         if(scale>=1.25){
@@ -110,7 +129,7 @@ const city=(()=>{
       for(const p of sorted) {
         const [px,py]=p.screen;
         ctx.globalAlpha=p.weight*.88;ctx.beginPath();ctx.arc(px,py,Math.max(1.5,2.8*Math.sqrt(scale)),0,Math.PI*2);
-        ctx.fillStyle=p.cohort==='original'?'#b2ef35':'#368bfa';ctx.fill();ctx.strokeStyle=p.cohort==='original'?'#648b20':'#2362ae';ctx.lineWidth=.45;ctx.stroke();
+        ctx.fillStyle=p.cohort==='original'?'#ffffff':'#151515';ctx.fill();ctx.strokeStyle=p.cohort==='original'?'#666666':'#050505';ctx.lineWidth=.45;ctx.stroke();
 
       }
       ctx.globalAlpha=1;
@@ -156,9 +175,9 @@ const city=(()=>{
     const point=(i,j,k)=>[x0+(i-j)*pitch*.9,y0+((i+j)*.4-k)*pitch];
     const coords=(...args)=>point(...args).map(v=>v.toFixed(2)).join(' ');
     const palette={
-      original:['#c5f961','#ace632','#80b51f'],
-      newcomers:['#70b3ff','#398ef5','#2568be'],
-      vacant:['#f3f5f4','#d6dedd','#acb8ba'],
+      original:['#e5e5e5','#dedede','#c9c9c9'],
+      newcomers:['#666666','#565656','#454545'],
+      vacant:['#c9c9c9','#b8b8b8','#9a9a9a'],
       shell:['none','none','none']
     };
     const symbols=Object.entries(palette).map(([key,[top,left,right]])=>
@@ -201,7 +220,6 @@ const city=(()=>{
   el('fit').onclick=()=>{angle=-.65;zoom=1;selected=null;draw();};
   el('building-color').onchange=draw;
   el('compare').onclick=e=>{comparing=!comparing;e.currentTarget.ariaPressed=String(comparing);draw();};
-  el('tenant-mode').onclick=e=>{cloud=!cloud;e.currentTarget.ariaPressed=String(cloud);selected=null;draw();};
   el('original').onclick=e=>{showOriginal=!showOriginal;e.currentTarget.ariaPressed=String(showOriginal);draw();};
   el('new').onclick=e=>{showNew=!showNew;e.currentTarget.ariaPressed=String(showNew);draw();};
   canvas.onpointerdown = e => { if(e.button!==0)return; drag={x:e.clientX,y:e.clientY,last:e.clientX,moved:false}; canvas.setPointerCapture(e.pointerId); };

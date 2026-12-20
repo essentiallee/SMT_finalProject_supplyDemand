@@ -2,15 +2,23 @@
 
 A collaborative SMT simulation exploring how housing supply, competing demand, financing, and policy affect a neighborhood over 20 years. Users act as policymakers and compare tenant retention, affordability, rents, apartment values, and development possibilities with a no-policy scenario. Ridgewood is the provisional reference case; the model is illustrative and has not been empirically validated.
 
-## Local visual controls
+## Run locally
 
-The default building color is **Tenant mix**: lime represents original households, blue represents newcomers, and intermediate colors encode `newcomers / (original + newcomers)` within each building. Grey means no households were assigned. Assignment is illustrative, not measured occupancy; vacancy is not part of this color ratio. The click-to-inspect ghost uses the same household assignment.
+Run `python3 -m http.server 8001` from this directory and open http://localhost:8001. The app uses plain HTML, CSS, and JavaScript.
 
-The AMI cloud is hidden until its button is pressed. The building-color selector also offers the existing development-opportunity and affordable-density views. **Graphs** replaces the central 3D scene with zero-based horizontal bars, with Policies on the left and Results on the right. On narrow phones the three areas stack. Both scenarios use the same scale and selected year; **Back to 3D** restores the previous map and panel state. Unassigned buildings have a restrained dark-grey outline and an explicit inspection note, not an inferred vacancy status. These presentation controls do not change model calculations.
+## Current simulation
 
-## Model mathematics: base conditions → simulated possibilities
+- **Neighborhood** shows the 3D model. Compare opens a side-by-side no-policy comparison. The bottom selector switches between tenant mix and affordable density. Tenant mix runs from light gray for original households to dark gray for newcomers. Fold Scenario and Results independently or use **Fold panels**.
+- **Workflow** shows the model's dependencies. Click or drag a policy to add it, use sliders or exact fields to adjust inputs, and remove a rule with its × button. The inspector shows the equation, current inputs, and their roles. Directly linked Scenario results pulse after an edit.
+- **Results** compares both scenarios at the selected time and includes a rent chart. **Fix market rent** pins scenario market rent from Year 0. Set-aside homes can have lower rents, so average rent may be below that fixed amount.
+- **Construction** uses an annual permit draw when occupancy or average rent reaches its trigger. When development costs are entered, projected value must cover land, labor, and materials before an eligible project enters the draw. Interest, loan-to-value, mortgage term, and recurring tax affect valuation. Height, FAR, and density constrain extensions. Completed additions update both geometry and housing supply.
+- **Local AMI** starts at an illustrative $82,400. Beginning in the second modeled year, it updates annually in proportion to the prior year-end occupied household median relative to the starting median. No update occurs when there are no households. The set-aside rent ceiling is local AMI × the target percentage × 30% ÷ 12. It is the model's local proxy rather than an official AMI measure.
 
-The following equations describe the implemented code, including its simplifications. Behavioral coefficients are assumptions, not research estimates. There are two connected visual layers: a monthly household model and an immediately adjustable fictional building model. Spatial geometry does **not** currently determine household-model housing supply.
+Run `node check.cjs`, `node model-check.cjs`, and `node extensions-check.cjs` to check the spatial, household, and construction models.
+
+## Earlier model mathematics
+
+The reference notes below document the earlier standalone household and geometry models, including the non-spatial fallback in `housing-model.js`. The current app couples the two through `extensions.js`; use the summary above and the workflow inspector for current behavior.
 
 ### 1. Variables, units, and starting conditions
 

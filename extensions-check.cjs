@@ -15,7 +15,7 @@ assert.equal(model.simulate({...stress,trigger:100,threshold:12000}).at(1).appro
 for(const opt of [{chance:0},{cap:0},{density:0},{far:1}]){
  assert.equal(model.simulate({...stress,...opt}).at(20).units,1000);
 }
-assert.ok(model.simulate({...stress,affordable:50}).at(12).effectiveRent<model.simulate(stress).at(12).effectiveRent);
+assert.ok(model.simulate({...stress,affordable:50,ami:30}).at(12).effectiveRent<model.simulate(stress).at(12).effectiveRent);
 for(const lots of [1,2,3,4,5])for(const density of [5,20,100])for(const lag of [0,3,5]){
  const sim=model.simulate({...stress,lots,density,lag,cap:13,affordable:35,height:15,far:10});
  for(let m=0;m<=240;m++){
@@ -28,5 +28,16 @@ for(const lots of [1,2,3,4,5])for(const density of [5,20,100])for(const lag of [
    assert.ok(s.buildings.every((b,i)=>b.floors>=prior.buildings[i].floors&&b.floors<=14&&b.h===b.floors*3&&b.footprint===280));
    if(m%12!==0||m<=lag*12)assert.equal(prior.units,s.units);
  }
+}
+const fixed=model.simulate({...stress,fixedRent:3500,affordable:50,ami:30});
+assert.equal(fixed.at(0).rent,3500);
+assert.equal(fixed.at(20).rent,3500);
+assert.equal(fixed.at(1).localAmi,82400);
+const nextYear=fixed.at(13/12);
+assert.equal(nextYear.localAmi,82400*fixed.at(1).medianIncome/fixed.at(0).medianIncome);
+assert.ok(Math.abs(nextYear.protectedRent-nextYear.localAmi*.30*.30/12)<1e-8);
+assert.ok(fixed.at(12).effectiveRent<3500);
+for(const cost of [{land:500000},{labor:5000},{materials:5000}]){
+ assert.ok(model.simulate({...stress,...cost}).at(1).approved<model.simulate(stress).at(1).approved);
 }
 console.log('Extension checks passed: both triggers, annual caps, delays, floor limits, set-asides, 45 monthly runs, replay and geometry reconciliation.');

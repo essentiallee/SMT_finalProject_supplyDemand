@@ -78,9 +78,9 @@ for(const policy of cases){
   assert.equal(JSON.stringify(run.history),before,'Placement must not mutate the economic history');
 }
 assert(extensionOccupied && extensionVacant);
-assert.equal(Tenants.color(0),'rgb(178,239,53)');
-assert.equal(Tenants.color(1),'rgb(54,139,250)');
-assert.equal(Tenants.color(null),'rgb(207,214,221)');
+assert.equal(Tenants.color(0),'rgb(223,223,223)');
+assert.equal(Tenants.color(1),'rgb(80,80,80)');
+assert.equal(Tenants.color(null),'rgb(174,174,174)');
 console.log('Passed:',cases.length*241,'snapshots: capacity, original unit continuity, vacancy, extension uptake, cohorts, history, replay and draw order.');
 
 for(const policy of cases){

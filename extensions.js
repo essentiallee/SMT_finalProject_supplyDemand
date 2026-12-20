@@ -5,8 +5,15 @@ const Extensions = (() => {
   const housing = typeof module === 'undefined' ? HousingModel : require('./housing-model.js');
   const defaults = Object.freeze({
     trigger:90, threshold:3500, chance:10, cap:25, lag:3, density:20,
-    height:12, far:8, lots:1, interest:5, affordable:0, ami:80, subsidy:0
+    height:12, far:8, lots:1, interest:5, affordable:0, ami:80, subsidy:0,
+    land:0, labor:0, materials:0, ltv:80, mortgage:30, tax:0
   });
+   function floorLimit(p){return Math.min(p.height,Math.floor(p.far/.7));}
+  function expansion(b,p){
+    const floors=Math.max(b.floors,Math.min(floorLimit(p),b.floors+Math.ceil(b.floors*p.density/100)));
+    return {floors,added:b.units*Math.min(p.density/100,(floors-b.floors)/b.floors),
+      floorArea:b.footprint*(floors-b.floors)};
+  }
   const stock = spatial.build();
   const base = spatial.measure(stock);
   // Apportion exactly 1,000 starting units in proportion to existing floor space.
@@ -27,26 +34,40 @@ const Extensions = (() => {
   function simulate(settings={}) {
     const p={...defaults,...settings};
     const buildings=initial.map(b=>({...b}));
-    const ceiling=Math.min(p.height,Math.floor(p.far/.7));
+    const ceiling=floorLimit(p);
     const groups=[];
     // A merged permit shares a draw, not a footprint. Never pool across streets.
     for(let row=0;row<buildings.length;row+=10) {
       for(let i=row;i<row+10;i+=p.lots) groups.push(buildings.slice(i,Math.min(i+p.lots,row+10)));
     }
+    const finance={loanToValue:p.ltv/100,loanYears:p.mortgage,annualTax:p.tax};
+    const hasProjectCosts=p.land+p.labor+p.materials>0;
     const ledger=[buildings.slice()];
     const pending=new Map();
     const limit=Math.floor(buildings.length*p.cap/100);
-    let approved=0, extended=0, protectedUnits=0, area=base.area;
+    let approved=0, deliveredUnits=0, completed=0, triggerStatus=null, extended=0, protectedUnits=0, area=base.area;
     const plan={
       get protectedUnits(){return protectedUnits;},
-      rentLimit: housing.defaults.rent * p.ami/80,
-      stats:()=>({extended,approved,pending:pending.size,protectedUnits,area}),
+      amiTarget:p.ami/100,
+      stats:()=>({extended,approved,completed,deliveredUnits,triggerStatus,pending:pending.size,protectedUnits,area}),
       step(year,snapshot){
         approved=0;
+        completed=0;
         let delivered=0;
+        triggerStatus={occupancy:snapshot.occupancy>=p.trigger,rent:snapshot.effectiveRent>=p.threshold};
         if(p.enabled && p.density>0 && (snapshot.occupancy>=p.trigger || snapshot.effectiveRent>=p.threshold)) {
+          let projectValue=0;
+          if(hasProjectCosts){
+            const projectRent=snapshot.rent+(Math.min(snapshot.rent,snapshot.protectedRent)-snapshot.rent)*p.affordable/100;
+            projectValue=housing.apartmentValuation(projectRent,snapshot.occupancy/100,p.interest,finance).apartmentPrice;
+          }
           const candidates=groups.map(group=>({
-            group:group.filter(b=>b.floors<ceiling && !pending.has(b.id)),
+            group:group.filter(b=>{
+              if(b.floors>=ceiling||pending.has(b.id))return false;
+              if(!hasProjectCosts)return true;
+              const {added,floorArea}=expansion(b,p);
+              return added>0 && projectValue*added>=p.land*added+(p.labor+p.materials)*floorArea;
+            }),
             score:draw(year,buildings.indexOf(group[0]))
           })).filter(x=>x.group.length && x.score<p.chance/100).sort((a,b)=>a.score-b.score);
           for(const {group} of candidates){
@@ -59,22 +80,23 @@ const Extensions = (() => {
           const b=buildings[i];
           if(pending.get(b.id)!==year) continue;
           pending.delete(b.id);
-          const floors=Math.min(ceiling,b.floors+Math.ceil(b.floors*p.density/100));
-          const gain=Math.min(p.density/100,(floors-b.floors)/b.floors);
+          completed++;
+          const {floors,added,floorArea}=expansion(b,p);
           // Fractional unit equivalents avoid rounding every small extension up.
-          const added=b.units*gain, reserved=added*p.affordable/100;
+          const reserved=added*p.affordable/100;
           delivered+=added;
           protectedUnits+=reserved;
-          area+=b.footprint*(floors-b.floors);
+          area+=floorArea;
           if(!b.added)extended++;
-          buildings[i]={...b,floors,h:3*floors,units:b.units+added,added:b.added+added,
+          buildings[i]={...b,completedYear:year,floors,h:3*floors,units:b.units+added,added:b.added+added,
             protectedUnits:b.protectedUnits+reserved};
         }
+        deliveredUnits+=delivered;
         ledger.push(buildings.slice());
         return delivered;
       }
     };
-    const history=housing.simulate(p,{plan});
+    const history=housing.simulate(p,{plan,...finance});
     function at(year) {
       const month=Math.max(0,Math.min(240,Math.round(year*12)));
       const s=history[month];
@@ -83,6 +105,6 @@ const Extensions = (() => {
     }
     return {history,at};
   }
-  return {defaults,simulate};
+  return {defaults,simulate,floorLimit,expansion};
 })();
 if(typeof module!=='undefined')module.exports=Extensions;

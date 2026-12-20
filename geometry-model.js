@@ -53,7 +53,7 @@
   }
   function color(score,shade=1) {
     const t=Math.max(0,Math.min(1,score));
-    const pale=[255,255,255],navy=[24,46,83];
+    const pale=[223,223,223],navy=[80,80,80];
     return `rgb(${pale.map((v,i)=>Math.round(Math.max(0,Math.min(255,(v+(navy[i]-v)*t)*(1-(1-shade)*(.15+.85*t)))))).join(',')})`;
   }
   const api = { baseline, layout, build, measure, indicators, color };

@@ -68,7 +68,7 @@ const DisplayCounts = (() => {
     const height=2*b.floors;
     const roof=2*originalFloors;
     const starting=b.units-b.added;
-    const boundary=count=>Math.round(count<=starting
+    const boundary=count=>count===0?0:Math.round(count<=starting
       ? roof*count/starting
       : roof+(height-roof)*(count-starting)/b.added);
     const lime=boundary(original),blue=boundary(original+newcomers);

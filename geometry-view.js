@@ -4,13 +4,15 @@ const city=(()=>{
  const canvas=el('city'),ctx=canvas.getContext('2d'),ghost=el('ghost');
  let results,angle=-.65,zoom=1,selected=null,hits=[],cloud=false,comparing=false;
  let showOriginal=true,showNew=true,drag=null;
- const layers={}, placements=new WeakMap();
+ const layers={}, layouts={}, placements=new WeakMap();
  function render(next,runs){
    results=next;
    for(const [side,run] of Object.entries(runs)){
      if(!placements.has(run))placements.set(run,TenantPoints.placement(DisplayCounts.forRun(run),HousingModel.metadata));
+     layouts[side]=run.layout;
      layers[side]=placements.get(run)(results[side].year);
    }
+   if(selected&&!layers.scenario.buildings.has(selected))selected=null;
    draw();
  }
  function draw(){
@@ -29,7 +31,7 @@ const city=(()=>{
      const prior=baselineBuildings.get(current.b.id);
      if(!prior)continue;
      const built=current.b.floors>prior.b.floors;
-     const occupancyDelta=Math.abs(current.total/current.b.units-prior.total/prior.b.units);
+     const occupancyDelta=Math.abs((current.b.units?current.total/current.b.units:0)-(prior.b.units?prior.total/prior.b.units:0));
      const mixDelta=current.share!==null&&prior.share!==null?Math.abs(current.share-prior.share):0;
      const effect=occupancyDelta>=.15||mixDelta>=.15||current.b.protectedUnits>prior.b.protectedUnits;
      if(built||effect)changes.set(current.b.id,built?'construction':'effect');
@@ -61,9 +63,13 @@ const city=(()=>{
  }
  function drawScene(side,W,H,dx,dy,mix,changes){
    const snapshot=results[side],bs=[...snapshot.buildings];
-   const scale=Math.max(.02,Math.min(W/(cloud?570:528),H/(cloud?550:318)))*zoom;
+   const {rows,columns,blockWidth,blockDepth,street}=layouts[side];
+   const strideX=blockWidth+street,strideY=blockDepth+street;
+   const extentX=columns*strideX-street,extentY=rows*strideY-street;
+   const size=Math.max(.60,extentX/340,extentY/280);
+   const scale=Math.max(.02,Math.min(W/((cloud?570:528)*size),H/((cloud?550:318)*size)))*zoom;
    const co=Math.cos(angle),si=Math.sin(angle);
-   const project=(x,y,z=0)=>{x-=170;y-=140;return [W/2+(x*co-y*si)*scale,H*.5+((cloud?89:10)+(x*si+y*co)*.52-z)*scale];};
+   const project=(x,y,z=0)=>{x-=extentX/2;y-=extentY/2;return [W/2+(x*co-y*si)*scale,H*.5+((cloud?89:10)+(x*si+y*co)*.52-z)*scale];};
     function poly(vertices, color, b, unassigned=false, roof=false) {
       const points = vertices.map(v => project(...v));
       ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath();
@@ -75,8 +81,11 @@ const city=(()=>{
       ctx.stroke();
       if (b) hits.push({points:points.map(([x,y])=>[x+dx,y+dy]),b});
     }
-    poly([[-16,-16],[356,-16],[356,296],[-16,296]], '#c4c4c4');
-    for (let y = 0; y < SpatialModel.layout.rows; y++) for (let x = 0; x < SpatialModel.layout.columns; x++) poly([[x*120-3,y*100-3],[x*120+103,y*100-3],[x*120+103,y*100+83],[x*120-3,y*100+83]], '#dcdcdc');
+    const ground=(x,y,w,d)=>[[x,y],[x+w,y],[x+w,y+d],[x,y+d]];
+    poly(ground(-16,-16,extentX+32,extentY+32),'#c4c4c4');
+    for(let y=0;y<rows;y++)for(let x=0;x<columns;x++){
+      poly(ground(x*strideX-3,y*strideY-3,blockWidth+6,blockDepth+6),'#dcdcdc');
+    }
 
     const {points:all,buildings:composition}=layers[side];
     bs.sort((a,b) => ((a.x+a.w/2)*si+(a.y+a.d/2)*co)-((b.x+b.w/2)*si+(b.y+b.d/2)*co));
@@ -86,7 +95,7 @@ const city=(()=>{
     }
     for(const b of bs){
       const {x,y,w,d,h}=b;
-      const fill=(shade=1)=>mix?TenantPoints.color(composition.get(b.id).share,shade):SpatialModel.color(2*b.protectedUnits/b.units,shade);
+      const fill=(shade=1)=>mix?TenantPoints.color(composition.get(b.id).share,shade):SpatialModel.color(b.units?2*b.protectedUnits/b.units:0,shade);
       const unassigned=mix&&composition.get(b.id).share===null;
       if(cloud) { poly([[x,y],[x+w,y],[x+w,y+d],[x,y+d]],fill(),b,unassigned); continue; }
       const faces = [ [[x,y,0],[x+w,y,0],[x+w,y,h],[x,y,h]], [[x+w,y,0],[x+w,y+d,0],[x+w,y+d,h],[x+w,y,h]], [[x+w,y+d,0],[x,y+d,0],[x,y+d,h],[x+w,y+d,h]], [[x,y+d,0],[x,y,0],[x,y,h],[x,y+d,h]] ];

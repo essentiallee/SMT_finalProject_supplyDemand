@@ -14,16 +14,6 @@ const Extensions = (() => {
     return {floors,added:b.units*Math.min(p.density/100,(floors-b.floors)/b.floors),
       floorArea:b.footprint*(floors-b.floors)};
   }
-  const stock = spatial.build();
-  const base = spatial.measure(stock);
-  // Apportion exactly 1,000 starting units in proportion to existing floor space.
-  let cumulative = 0;
-  const initial = stock.map(b=>{
-    const before = Math.round(cumulative);
-    cumulative += housing.defaults.units * b.floors * b.footprint / base.area;
-    return {...b,units:Math.round(cumulative)-before,added:0,protectedUnits:0};
-  });
-
   function draw(year,index) {
     let n = Math.imul(year,0x9e3779b1) ^ Math.imul(index+1,0x85ebca6b);
     n = Math.imul(n^(n>>>16),0x7feb352d);
@@ -31,14 +21,26 @@ const Extensions = (() => {
     return ((n^(n>>>16))>>>0)/4294967296;
   }
 
-  function simulate(settings={}) {
+  function simulate(settings={},conditions={}) {
     const p={...defaults,...settings};
-    const buildings=initial.map(b=>({...b}));
+    const config={...housing.defaults,...conditions};
+    const layout={...spatial.layout,...conditions.layout};
+    const stock=spatial.build({},layout);
+    const base=spatial.measure(stock);
+    const initialOccupied=config.units*config.occupancy;
+    let cumulative=0,assigned=0;
+    const buildings=stock.map(b=>{
+      cumulative+=config.units*b.floors*b.footprint/base.area;
+      const total=Math.round(cumulative);
+      const units=total-assigned;
+      assigned=total;
+      return {...b,units,added:0,protectedUnits:0};
+    });
     const ceiling=floorLimit(p);
     const groups=[];
     // A merged permit shares a draw, not a footprint. Never pool across streets.
-    for(let row=0;row<buildings.length;row+=10) {
-      for(let i=row;i<row+10;i+=p.lots) groups.push(buildings.slice(i,Math.min(i+p.lots,row+10)));
+    for(let row=0;row<buildings.length;row+=layout.lotColumns) {
+      for(let i=row;i<row+layout.lotColumns;i+=p.lots) groups.push(buildings.slice(i,Math.min(i+p.lots,row+layout.lotColumns)));
     }
     const finance={loanToValue:p.ltv/100,loanYears:p.mortgage,annualTax:p.tax};
     const hasProjectCosts=p.land+p.labor+p.materials>0;
@@ -63,7 +65,7 @@ const Extensions = (() => {
           }
           const candidates=groups.map(group=>({
             group:group.filter(b=>{
-              if(b.floors>=ceiling||pending.has(b.id))return false;
+              if(!b.units||b.floors>=ceiling||pending.has(b.id))return false;
               if(!hasProjectCosts)return true;
               const {added,floorArea}=expansion(b,p);
               return added>0 && projectValue*added>=p.land*added+(p.labor+p.materials)*floorArea;
@@ -96,14 +98,14 @@ const Extensions = (() => {
         return delivered;
       }
     };
-    const history=housing.simulate(p,{plan,...finance});
+    const history=housing.simulate(p,{...config,plan,...finance});
     function at(year) {
       const month=Math.max(0,Math.min(240,Math.round(year*12)));
       const s=history[month];
       return {...s,buildings:ledger[Math.floor(month/12)],far:s.area/base.land,
-        vacant:Math.max(0,s.units-s.occupied),exits:800-s.original};
+        vacant:Math.max(0,s.units-s.occupied),exits:initialOccupied-s.original};
     }
-    return {history,at};
+    return {history,at,layout};
   }
   return {defaults,simulate,floorLimit,expansion};
 })();

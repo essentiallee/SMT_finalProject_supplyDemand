@@ -658,3 +658,33 @@ button[aria-pressed=true],#play,.primary{background:#595959;color:#eeeeee;border
   body[data-view="results"] #panel{margin:8px}
   body[data-view="results"] #collapse{display:none}
 }
+
+.ami-controls{margin-top:14px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.ami-lock{display:flex;align-items:center;gap:7px;font-weight:650}
+.ami-controls p{font-size:12px}
+#editor .ami-controls .precision input{width:90px}
+.ami-references{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.ami-reference-buttons{display:flex;flex-wrap:wrap;gap:5px}
+#editor .ami-reference-buttons button{display:grid;gap:2px;margin:0;padding:6px 9px;min-height:42px}
+.ami-reference-buttons button[aria-pressed=true] small{color:inherit}
+.ami-references a{font-size:11px}
+#network.fixed-local-ami [data-edge="movement localAmi"]{opacity:.25}
+
+.scenario-ami .ami-references,.ami-reference-options .ami-references{border-top:0;padding-top:0}
+.ami-reference-options{margin-top:10px;padding-top:8px}
+#summary .ami-references p{margin:6px 0;font-size:12px}
+#summary .ami-reference-buttons button{display:grid;gap:2px;padding:5px 7px}
+#summary .ami-reference-buttons button[aria-pressed=true] small{color:inherit}
+#use-dynamic-ami{margin-top:7px}
+.construction-feedback{margin-top:12px;padding:9px;border-left:2px solid var(--construction);background:rgba(138,109,163,.08)}
+.construction-feedback p{font-size:12px;margin-top:4px}
+#construction-impact{font-weight:600}
+
+.starting-fields{display:grid;gap:6px;margin:8px 0}
+.starting-fields label,.starting-lots{display:grid;grid-template-columns:minmax(0,1fr) minmax(65px,90px);align-items:center;gap:6px;font-size:12px}
+.starting-fields input{width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-variant-numeric:tabular-nums}
+.starting-lots output{text-align:right;padding-right:4px;font-weight:650}
+#summary .starting-hint,#editor .starting-hint{margin:7px 0;font-size:12px}
+#scenario-starting-fields button{min-height:34px;margin:4px 0 8px}
+#network .node.base{--tint:#f4d6cd;--tag:#bb604d}
+@media(max-width:760px){.starting-fields input{font-size:16px}}

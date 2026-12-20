@@ -7,8 +7,8 @@ const workflow=(()=>{
    ami:['AMI target','policy','Applies the selected income percentage to the annual local AMI reference.','Monthly rent ceiling = local AMI × income target × 30% ÷ 12',[]],
    mix:['Apartment income mix','policy','Combines affordable and market-rate homes in the modeled housing stock.','Protected share = reserved homes ÷ total homes',[]],
    triggers:['Annual construction triggers','result','The occupancy or rent threshold can qualify projects for a permit draw.','Market check = occupancy ≥ occupancy threshold OR average rent ≥ rent threshold',[]],
-   construction:['New Construction','decision','At each year-end, test neighborhood occupancy OR average rent. Eligible buildings get a repeatable draw. When development costs are entered, projected value must first cover those costs. The annual limit counts buildings; no second permit while work is pending.','Permits ≤ floor(180 × annual cap) · completion = permit year + delay',['trigger','threshold','chance','cap','lag']],
-   localAmi:['Local AMI reference','result','The reference updates each year using the median income of households in the neighborhood at the end of the previous year. Arrivals, departures, and income growth can all change that median.','Local AMI = $82,400 × prior year-end median ÷ starting median',[]],
+   construction:['New Construction','decision','At each year-end, test neighborhood occupancy OR average rent. Eligible buildings get a repeatable draw. When development costs are entered, projected value must first cover those costs. The annual limit counts buildings; no second permit while work is pending.','Permits ≤ floor(starting buildings × annual cap) · completion = permit year + delay',['trigger','threshold','chance','cap','lag']],
+   localAmi:['Local AMI reference','result','The reference updates each year using the median income of households in the neighborhood at the end of the previous year unless you fix the reference. Arrivals, departures, and income growth can all change that median.','Local AMI = $82,400 × prior year-end median ÷ starting median',[]],
    affordable:['Set-aside','policy','Reserve a share of newly completed units. The rent ceiling uses the modeled local AMI, updated annually from the household mix. Household affordability uses the resulting blended rent.','Reserved units = added units × set-aside · rent limit = AMI × income target × 30% ÷ 12',['affordable','ami']],
    interest:['Interest rate','policy','Interest changes estimated apartment value and project feasibility when development costs are entered.','Monthly mortgage rate = annual interest ÷ 12',['interest']],
    subsidy:['Rent subsidy','policy','Increase household budgets without changing asking rent. This affects who can move in or stay.','Supported income = income × (1 + subsidy)',['subsidy']],
@@ -16,7 +16,7 @@ const workflow=(()=>{
    far:['Max FAR','geometry','Floor area ratio limits total floor space. Coverage stays fixed at 70% of parcel land.','Floor area = footprint × floors · FAR = floor area ÷ land area',['far']],
    lots:['Grouped permits','geometry','Share a permit draw across adjacent lots in each row. Buildings keep their footprints and height limits. Groups that exceed the remaining annual cap wait.','1 shared draw per group · 10 lots per row',['lots']],
    density:['Density bonus','geometry','Add floors only when construction finishes. The unit gain is capped by the available floors. Fractional units are modeled equivalents.','Extra floors = ceil(floors × bonus) within limits · units added = units × min(bonus, extra floors ÷ floors)',['density']],
-   supply:['Housing supply','result','Start with 1,000 units in 180 buildings. New units become available only after completion.','Supply = starting units + completed units',[]],
+   supply:['Housing supply','result','Starting units come from Base conditions. New units become available only after construction is completed.','Supply = starting units + completed units',[]],
    rent:['Average rent','result','Market rent rises by 8.3% annually plus up to 10 percentage points of demand pressure. The average weights protected rents by the share of reserved units.','Average rent = (market units × market rent + reserved units × protected rent) ÷ units',[]],
    movement:['Households','result','60 applicants arrive annually. Higher budgets enter first, up to a 40% rent burden. Existing tenants face a rising exit probability above 30%.','Annual exit probability = clamp(0.8 × (rent burden − 30%), 0%, 85%)',[]],
    land:['Land price','input','Land cost allocated to each additional home. Enter a cost to enable the project feasibility check.','Land cost = cost per added home × new homes',['land']],
@@ -35,10 +35,17 @@ const workflow=(()=>{
    mortgage:['Mortgage term',5,40,1,' years'],
    tax:['Annual tax per home',0,30000,50,'$'],
    trigger:['Occupancy trigger',0,100,0.1,'%'],threshold:['Average monthly rent trigger',500,12000,1,'$'],chance:['Draw chance per eligible group',0,100,0.1,'%'],
-   cap:['Annual cap on buildings permitted',0,100,0.5,'%'],lag:['Delay',0,5,1,' yr'],affordable:['Reserved',0,80,1,'%'],ami:['Target AMI',30,120,5,'%'],
+   cap:['Annual cap on buildings permitted',0,100,0.5,'%'],lag:['Delay',0,5,1,' yr'],affordable:['Reserved',0,80,1,'%'],ami:['Target AMI',30,120,1,'%'],localAmiAmount:['Fixed local AMI',1000,1000000,1,'$'],
    interest:['Annual interest rate',0,25,.05,'%'],subsidy:['Budget boost',0,50,1,'%'],height:['Height cap',3,30,1,' floors'],
    far:['Maximum FAR',1,15,.1,'×'],lots:['Group size',1,5,1,' lots'],density:['Unit increase',0,100,5,'%']
  };
+ const neighborhoodReferences=[
+   {name:'Ridgewood',zcta:'11385',income:88838,margin:4663},
+   {name:'Inwood',zcta:'10034',income:67754,margin:8899},
+   {name:'Gowanus',zcta:'11217',income:162863,margin:12941}
+ ];
+ const referenceSource='https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-b19013.dat';
+ let reference=null;
  const diagram={
    base:[155,36,'Base conditions','base','Supply & demand'],
    affordable:[155,157,'Affordable set-aside','policy'],
@@ -97,7 +104,7 @@ const workflow=(()=>{
  const policy=['construction','affordable','subsidy','interest'];
  const geometry=['density','height','far','lots'];
  const inputs=['land','labor','materials','ltv','mortgage','tax'];
- const permanent=['base','occupancy','supply','rent','movement','price','localAmi',...inputs];
+ const permanent=['base','occupancy','supply','rent','movement','price','localAmi','ami',...inputs];
  const active=new Set();
  let settings,selected,dragged,lastSnapshot;
  specs.supply[0]='Completed housing supply';
@@ -154,7 +161,7 @@ const workflow=(()=>{
  function effectiveSettings(){
    const params={enabled:active.has('construction')};
    for(const k of [...active,...inputs])for(const f of specs[k][4])params[f]=settings[f];
-   return {...Extensions.defaults,...params};
+   return {...Extensions.defaults,...params,ami:settings.ami,fixedLocalAmi:settings.fixLocalAmi?settings.localAmiAmount:undefined};
  }
  function refresh(edits=[]){recompute(effectiveSettings(),edits);}
  function library(id,keys){
@@ -172,6 +179,7 @@ const workflow=(()=>{
    }
    const flows=k=>active.has(diagram[k][5]||k)||permanent.includes(k)||k==='base'||k==='occupancy';
    const onDiagram=k=>flows(k)||coreRules.includes(k);
+   $('network').classList.toggle('fixed-local-ami',settings.fixLocalAmi);
    $('count').textContent=active.size?'· '+active.size+' active':'· baseline';
    $('mini').innerHTML=Object.keys(diagram).filter(k=>active.has(k)).map(k=>`<div class="miniNode ${specs[k][1]}">${label(k)}</div>`).join('')||'<p>No policies are active.</p>';
    const colors={orange:'#b66724',purple:'#8240ca',teal:'#168778',gray:'#8b9096'};
@@ -201,6 +209,54 @@ const workflow=(()=>{
  function closeInspector(){
    $('editor').classList.remove('sheet-open');
  }
+ function fieldControl(f){
+   const [name,min,max,step,unit]=fields[f];
+   const spokenUnit=unit==='$'?'dollars':unit.trim();
+   return `<div class="control"><label for="slider-${f}">${name}</label><div class="precision"><input id="value-${f}" type="number" data-field="${f}" min="${min}" max="${max}" step="${step}" value="${settings[f]}" aria-label="${name} in ${spokenUnit}"><span>${unit}</span></div><input id="slider-${f}" data-field="${f}" type="range" min="${min}" max="${max}" step="${step}" value="${settings[f]}"><small>${num(min)}–${num(max)} ${unit}</small></div>`;
+ }
+ function neighborhoodOptions(){
+   return `<div class="ami-references">
+     <p>Use a 2020–24 ACS household-income estimate as the fixed local reference. These ZIP-based areas approximate the neighborhoods.</p>
+     <div class="ami-reference-buttons">${neighborhoodReferences.map((r,index)=>`<button type="button" data-ami-reference="${index}" aria-pressed="${reference===r}"><span>${r.name}</span><small>${money(r.income)}</small></button>`).join('')}</div>
+     <p data-ami-reference-detail></p><a href="${referenceSource}" target="_blank" rel="noopener noreferrer">U.S. Census Bureau · ACS B19013</a>
+   </div>`;
+ }
+ function setAmiReference(selectedReference){
+   reference=selectedReference;
+   if(reference)settings.localAmiAmount=reference.income;
+   settings.fixLocalAmi=!!reference;
+   syncAmiControls();
+   refresh(['localAmi']);
+ }
+ function handleReferenceClick(event){
+   const button=event.target.closest('[data-ami-reference]');
+   if(button)setAmiReference(neighborhoodReferences[Number(button.dataset.amiReference)]);
+ }
+ function amiControls(){
+   return `<section class="ami-controls" aria-label="AMI settings">
+     <label class="ami-lock"><input id="fix-local-ami" type="checkbox" ${settings.fixLocalAmi?'checked':''}> Fix local AMI</label>
+     <p>Fix an annual dollar amount, or leave it off to follow the modeled household mix. Editing the amount turns the override on.</p>
+     <div class="fields">${fieldControl('localAmiAmount')}${fieldControl('ami')}</div>
+     <p>Target AMI is the percentage of the local reference used to calculate the set-aside rent ceiling.</p>
+     <details class="ami-reference-options" open><summary>Neighborhood references</summary>${neighborhoodOptions()}</details>
+   </section>`;
+ }
+ function syncAmiControls(){
+   const lock=$('fix-local-ami');
+   if(lock)lock.checked=settings.fixLocalAmi;
+   for(const id of ['value-localAmiAmount','slider-localAmiAmount']){
+     const field=$(id);
+     if(field&&field.valueAsNumber!==settings.localAmiAmount)field.value=settings.localAmiAmount;
+   }
+   for(const button of document.querySelectorAll('[data-ami-reference]')){
+     button.ariaPressed=String(reference===neighborhoodReferences[Number(button.dataset.amiReference)]);
+   }
+   const detailText=reference?
+     `ZCTA ${reference.zcta} · ${money(reference.income)} ± ${money(reference.margin)} in 2024 dollars (90% margin of error).`:
+     settings.fixLocalAmi?`Custom fixed reference: ${money(settings.localAmiAmount)} per year.`:'Using the modeled local reference.';
+   for(const detail of document.querySelectorAll('[data-ami-reference-detail]'))detail.textContent=detailText;
+   $('use-dynamic-ami').hidden=!settings.fixLocalAmi;
+ }
  function edit(k){
    selected=k;
    $('editor').classList.toggle('sheet-open',!!k);
@@ -219,6 +275,7 @@ const workflow=(()=>{
    for(const b of document.querySelectorAll('[data-node]'))b.ariaPressed=String(b.id==='node-'+k);
    if(!k){$('editor').innerHTML='<h2>Rule settings</h2><p>Select a piece to see what it changes. Use the slider or enter an exact value.</p>';return;}
    const [title,type,desc,equation,keys]=specs[k];
+   const showsAmi=['ami','localAmi','affordable'].includes(k);
    const links=edges.filter(([pair])=>pair.split(' ').includes(k)).filter(([pair])=>
      pair.split(' ').every(key=>!$('node-'+key)?.classList.contains('inactive-node')&&
        (!coreRules.includes(key)||active.has(key))));
@@ -229,16 +286,24 @@ const workflow=(()=>{
    $('editor').innerHTML=`<div class="sheet-heading"><h2 class="${type}">${title}</h2><button class="mobile-only" id="close-sheet" aria-label="Close rule settings">Close</button></div><p>${desc}</p>`+
      (connections.length?`<details class="mobile-only flow-connections"><summary>Connections</summary><ul>${connections.join('')}</ul></details>`:'')+
      (coreRules.includes(k)&&!active.has(k)?`<button id="enable-rule">Enable ${title}</button>`:
-     `<div class="fields">${keys.map(f=>{
-       const [name,min,max,step,unit]=fields[f];
-       return `<div class="control"><label for="slider-${f}">${name}</label><div class="precision"><input id="value-${f}" type="number" data-field="${f}" min="${min}" max="${max}" step="${step}" value="${settings[f]}" aria-label="${name} in ${unit==='$'?'dollars':unit.trim()}"><span>${unit}</span></div><input id="slider-${f}" data-field="${f}" type="range" min="${min}" max="${max}" step="${step}" value="${settings[f]}"><small>${min}–${max} ${unit}</small></div>`;
-     }).join('')}</div>`)+
+     `<div class="fields">${keys.filter(f=>f!=='ami').map(fieldControl).join('')}</div>`)+
+     (showsAmi?amiControls():'')+
+     (k==='base'?startingFields():'')+
+     (k==='construction'||k==='triggers'?'<section class="construction-feedback"><h3>Construction results</h3><p id="construction-at-time"></p><p id="construction-impact" aria-live="polite" hidden></p><button id="construction-jump" type="button" hidden>See changed year</button></section>':'')+
      `<details class="live-calculation" open><summary>Calculation</summary><div class="equation">${equation}</div><div id="calculation-inputs"></div></details>`+
      (diagram[k][5]?`<button id="edit-linked-rule">Edit ${label(diagram[k][5])}</button>`:'')+
      (active.has(k)?'<button id="remove-rule">Remove rule</button><div id="remove-confirm" hidden></div>':'');
+   $('fix-local-ami')?.addEventListener('change',e=>{
+     settings.fixLocalAmi=e.target.checked;
+     if(!settings.fixLocalAmi)reference=null;
+     syncAmiControls();
+     refresh(['localAmi']);
+   });
    $('close-sheet').onclick=()=>{closeInspector();if(inspectorTrigger?.isConnected)inspectorTrigger.focus({preventScroll:true});};
    $('edit-linked-rule')?.addEventListener('click',()=>{edit(diagram[k][5]);update(lastSnapshot);});
    $('enable-rule')?.addEventListener('click',()=>attach(k));
+   if(showsAmi)syncAmiControls();
+   if(k==='construction'||k==='triggers')showConstructionFeedback(lastSnapshot);
    $('remove-rule')?.addEventListener('click',()=>{
      const linked=dependents(k);
      if(!linked.length){remove(k);return;}
@@ -253,7 +318,7 @@ const workflow=(()=>{
  function updateCalculation(s){
    const container=$('calculation-inputs');
    if(!container||!s)return;
-   const p=effectiveSettings(), b=HousingModel.defaults;
+   const p=effectiveSettings(), b={...HousingModel.defaults,...startingConfig()};
    const year=Math.floor(s.year);
    const value=n=>Number.isFinite(n)?money(n):'—';
    const percent=n=>(n*100).toFixed(1)+'%';
@@ -280,7 +345,7 @@ const workflow=(()=>{
      knob('trigger',`Occupancy is ${s.occupancy.toFixed(1)}% at the selected time.`),
      knob('threshold',`Average monthly rent is ${money(s.effectiveRent)}. Either threshold may qualify a project.`)];
    const affordability=[
-     row('Local AMI reference',value(s.localAmi)+'/yr','Uses the prior year-end resident income mix.'),
+     row('Local AMI reference',value(s.localAmi)+'/yr',settings.fixLocalAmi?'Fixed from Year 0 for this scenario.':'Uses the prior year-end resident income mix.'),
      knob('ami','Sets the income level used for the 30% rent-burden ceiling.'),
      row('Protected rent ceiling',value(s.protectedRent)+'/mo','Reserved rents are capped at the lower of this amount and market rent.')];
    const tenants=[
@@ -304,7 +369,7 @@ const workflow=(()=>{
      height:used,far:used,
      lots:[knob('lots','Adjacent buildings share one permit draw. Their individual footprints and floor limits still apply.'),knob('chance','Each eligible group gets this chance at the annual check.'),knob('cap','Groups that would exceed the annual cap on buildings wait.')],
      construction:[...threshold,knob('chance','An eligible group enters the permit draw at this probability.'),
-       knob('cap',`The annual maximum is ${Math.floor(180*p.cap/100)} buildings.`),knob('lag','Delays the addition of permitted homes to the housing stock.'),...used,
+       knob('cap',`The annual maximum is ${Math.floor(startingLots()*p.cap/100)} buildings.`),knob('lag','Delays the addition of permitted homes to the housing stock.'),...used,
        knob('density','Sets the size of the proposed extension served by each permit.'),knob('lots','Groups adjacent buildings into one permit draw.'),
        ...costs,...funding,knob('affordable','When active, protected rents enter the project revenue estimate.'),...affordability,
        row('Feasibility',p.land+p.labor+p.materials?'Cost test on':'Cost test off','With costs entered, projected project value must cover land, labor, and materials.'),
@@ -314,7 +379,7 @@ const workflow=(()=>{
      income:[knob('affordable','Applies only to completed additions.'),knob('ami','Sets the income target for the protected share.'),row('Reserved homes',num(s.protectedUnits),'Contributes to the protected portion of the housing mix.')],
      ami:affordability,
      mix:rentMix,
-     localAmi:[row('Starting reference',value(b.localAmiBase)+'/yr','The anchor for the modeled local AMI.'),row('Resident median',value(s.medianIncome)+'/yr','Changes with arrivals, departures, and income growth.'),row('Local AMI reference',value(s.localAmi)+'/yr','Uses the previous year-end median relative to the starting median.')],
+     localAmi:[row('Starting reference',value(b.localAmiBase)+'/yr','The anchor for the modeled local AMI.'),row('Resident median',value(s.medianIncome)+'/yr','Changes with arrivals, departures, and income growth.'),row('Local AMI reference',value(s.localAmi)+'/yr',settings.fixLocalAmi?'Fixed from Year 0 for this scenario.':'Uses the previous year-end median relative to the starting median.')],
      rent:[...rentMix,row('Market rent rule',$('rent-lock').checked?'Fixed by user':'Demand and growth',$('rent-lock').checked?'The scenario uses the fixed monthly market rent.':'Market rent grows at the baseline rate plus demand pressure.')],
      movement:tenants,
      subsidy:tenants,
@@ -330,26 +395,30 @@ const workflow=(()=>{
  }
  function update(s){
    lastSnapshot=s;
+   showConstructionFeedback(s);
+   $('network').classList.toggle('fixed-local-ami',settings.fixLocalAmi);
    updateCalculation(s);
    const trigger=s.triggerStatus;
    const status=!active.has('construction')?'Disabled':!trigger?'First check at Year 1':
      (trigger.occupancy||trigger.rent?`${trigger.occupancy&&trigger.rent?'Both triggers':trigger.occupancy?'Occupancy trigger':'Rent trigger'} met`:'Below both triggers')+` · ${num(s.approved)} permitted`;
    const values={
+     base:num(starting.units)+' homes · '+num(startingLots())+' lots',
      supply:num(s.units)+' total · '+num(s.deliveredUnits)+' added',
      rent:money(s.effectiveRent)+'/mo',movement:num(s.occupied)+' households',price:money(s.apartmentPrice),
      construction:status,affordable:active.has('affordable')?format('affordable')+' of new units':'Off · select to enable'
    };
-   const resultLabels={...values,land:format('land')+' / new home',labor:format('labor')+' / m²',materials:format('materials')+' / m²',ltv:format('ltv'),mortgage:format('mortgage'),tax:format('tax')+' / home / yr',occupancy:s.occupancy.toFixed(1)+'% occupied',triggers:`≥${format('trigger')} occupancy or ≥${format('threshold')} rent`,ami:`${format('ami')} · ${money(s.protectedRent)}/mo cap`,localAmi:money(s.localAmi)+'/yr',income:`${format('affordable')} set-aside`};
+   const resultLabels={...values,land:format('land')+' / new home',labor:format('labor')+' / m²',materials:format('materials')+' / m²',ltv:format('ltv'),mortgage:format('mortgage'),tax:format('tax')+' / home / yr',occupancy:s.occupancy.toFixed(1)+'% occupied',triggers:`≥${format('trigger')} occupancy or ≥${format('threshold')} rent`,ami:`${format('ami')} · ${money(s.protectedRent)}/mo cap`,localAmi:money(s.localAmi)+'/yr'+(settings.fixLocalAmi?' · fixed':''),income:`${format('affordable')} set-aside`};
    for(const k of Object.keys(diagram)){
      if(resultLabels[k]===undefined&&!specs[k])continue;
      $('node-'+k).querySelector('b').textContent=resultLabels[k]??(fields[k]?format(k):diagram[k][4]??'');
    }
  }
  function reset(notify=false){
-   const edits=notify?[...active,...inputs.filter(key=>settings[key]!==Extensions.defaults[key])]:[];
-   settings={...Extensions.defaults,affordable:20,interest:4,subsidy:10,height:18,far:12,lots:2};
+   const edits=notify?[...active,...inputs.filter(key=>settings[key]!==Extensions.defaults[key]),...(settings.fixLocalAmi?['localAmi']:[])]:[];
+   settings={...Extensions.defaults,affordable:20,interest:4,subsidy:10,height:18,far:12,lots:2,fixLocalAmi:false,localAmiAmount:HousingModel.defaults.localAmiBase};
+   reference=null;
    $('rent-lock').checked=false;
-   active.clear();selected=null;build(edits);
+   active.clear();selected=null;syncAmiControls();build(edits);
  }
  function clearDrag(){
    dragged=null;
@@ -357,6 +426,10 @@ const workflow=(()=>{
  }
  function init(){
    library('policies',policy);library('geometry',geometry);
+   $('scenario-ami-references').innerHTML=neighborhoodOptions();
+   $('scenario-ami-references').onclick=handleReferenceClick;
+   $('editor').addEventListener('click',handleReferenceClick);
+   $('use-dynamic-ami').onclick=()=>setAmiReference(null);
    $('clear').onclick=()=>reset(true);
    $('builder').addEventListener('dragstart',e=>{
      const k=e.target.closest('[data-add]')?.dataset.add;
@@ -390,10 +463,15 @@ const workflow=(()=>{
    $('editor').oninput=e=>{
      const f=e.target.dataset.field;
      if(!f||!e.target.validity.valid||!Number.isFinite(e.target.valueAsNumber))return;
-     if(settings[f]===e.target.valueAsNumber)return;
+     if(settings[f]===e.target.valueAsNumber&&(f!=='localAmiAmount'||settings.fixLocalAmi))return;
      settings[f]=e.target.valueAsNumber;
      $(e.target.type==='range'?'value-'+f:'slider-'+f).value=settings[f];
-     refresh([f]);
+     if(f==='localAmiAmount'){
+       settings.fixLocalAmi=true;
+       reference=null;
+       syncAmiControls();
+     }
+     refresh([f==='localAmiAmount'?'localAmi':f]);
    };
    $('editor').addEventListener('focusout',e=>{
      const f=e.target.dataset.field;

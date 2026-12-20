@@ -10,25 +10,27 @@
     n=Math.imul(n^(n>>>15),0x846ca68b);
     return .25+.73*((n^(n>>>16))>>>0)/4294967296;
   }
-  function build(policies = {}) {
+  function build(policies = {}, dimensions = layout) {
     const s = { ...baseline, ...policies };
     const merge = Math.max(1, Math.min(5, Math.round(s.lots)));
     const coverage = Math.max(.25, Math.min(.9, s.coverage / 100));
     const cap = Math.max(3, Math.min(30, s.height));
     const far = Math.max(1, Math.min(15, s.far));
     const buildings = [];
-    for (let by = 0; by < layout.rows; by++) for (let bx = 0; bx < layout.columns; bx++) {
-      for (let row = 0; row < 2; row++) for (let col = 0; col < 10; col += merge) {
-        const count = Math.min(merge, 10 - col);
+    const {rows,columns,blockWidth,blockDepth,street,lotRows,lotColumns}=dimensions;
+    const lotWidth=blockWidth/lotColumns, lotDepth=blockDepth/lotRows;
+    for (let by = 0; by < rows; by++) for (let bx = 0; bx < columns; bx++) {
+      for (let row = 0; row < lotRows; row++) for (let col = 0; col < lotColumns; col += merge) {
+        const count = Math.min(merge,lotColumns-col);
         let factor = 0;
         for (let j = 0; j < count; j++) factor += buildOutFactor(bx,by,row,col+j);
         factor /= count;
         const floors = Math.max(1, Math.floor(Math.min(cap, far / coverage) * factor));
-        const k = Math.sqrt(coverage), land = count * 400;
+        const k = Math.sqrt(coverage), land = count*lotWidth*lotDepth;
         buildings.push({ id: `${bx + 1}${by + 1}-${row + 1}-${col + 1}`,
-          x: bx * 120 + col * 10 + count * 10 * (1 - k) / 2,
-          y: by * 100 + row * 40 + 40 * (1 - k) / 2,
-          w: count * 10 * k, d: 40 * k, h: floors * 3, floors,
+          x: bx*(blockWidth+street)+col*lotWidth+count*lotWidth*(1-k)/2,
+          y: by*(blockDepth+street)+row*lotDepth+lotDepth*(1-k)/2,
+          w: count*lotWidth*k, d: lotDepth*k, h: floors * 3, floors,
           land, footprint: land * coverage, count });
       }
     }

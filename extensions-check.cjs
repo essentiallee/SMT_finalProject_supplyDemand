@@ -40,4 +40,27 @@ assert.ok(fixed.at(12).effectiveRent<3500);
 for(const cost of [{land:500000},{labor:5000},{materials:5000}]){
  assert.ok(model.simulate({...stress,...cost}).at(1).approved<model.simulate(stress).at(1).approved);
 }
+const amiOverride=model.simulate({...stress,fixedLocalAmi:67754,affordable:50,ami:60});
+for(const year of [0,1,10,20]){
+ const snapshot=amiOverride.at(year);
+ assert.equal(snapshot.localAmi,67754);
+ assert.equal(snapshot.protectedRent,67754*.60*.30/12);
+}
+assert.equal(model.simulate({...stress,fixedLocalAmi:-1}).at(0).localAmi,82400);
+assert.notEqual(model.simulate(stress).at(20).localAmi,82400);
+const customStart={units:1200,occupancy:.75,rent:1800,layout:{columns:2,rows:2,lotColumns:8}};
+for(const rules of [{},stress]){
+ const custom=model.simulate(rules,customStart);
+ const start=custom.at(0);
+ assert.equal(start.units,1200);
+ assert.equal(Math.round(start.original),900);
+ assert.ok(Math.abs(start.occupancy-75)<1e-9);
+ assert.equal(start.rent,1800);
+ assert.equal(start.buildings.length,64);
+ assert.equal(start.buildings.reduce((sum,b)=>sum+b.units,0),1200);
+ const year1=custom.at(1);
+ assert.equal(Math.round(year1.original+year1.exits),900);
+ assert.ok(year1.approved<=16);
+}
+assert.equal(model.simulate({}, {units:1,occupancy:0}).at(0).retention,0);
 console.log('Extension checks passed: both triggers, annual caps, delays, floor limits, set-asides, 45 monthly runs, replay and geometry reconciliation.');

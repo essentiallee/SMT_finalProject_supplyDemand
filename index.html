@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Democratizing Policy Simulations</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="workspace.css?v=mobile-20">
+<link rel="stylesheet" href="workspace.css?v=base-23">
 
-<script defer src="housing-model.js?v=mobile-20"></script>
-<script defer src="geometry-model.js?v=mobile-20"></script>
-<script defer src="tenant-points.js?v=mobile-20"></script>
-<script defer src="extensions.js?v=mobile-20"></script>
-<script defer src="display-counts.js?v=mobile-20"></script>
-<script defer src="geometry-view.js?v=mobile-20"></script>
-<script defer src="workflow.js?v=mobile-20"></script>
-<script defer src="script.js?v=mobile-20"></script>
+<script defer src="housing-model.js?v=base-23"></script>
+<script defer src="geometry-model.js?v=base-23"></script>
+<script defer src="tenant-points.js?v=base-23"></script>
+<script defer src="extensions.js?v=base-23"></script>
+<script defer src="display-counts.js?v=base-23"></script>
+<script defer src="geometry-view.js?v=base-23"></script>
+<script defer src="workflow.js?v=base-23"></script>
+<script defer src="script.js?v=base-23"></script>
 </head>
 <body>
 <header class="mast">
@@ -50,12 +50,17 @@
         <p>Use <strong>Add policy</strong> to set rules for construction, affordability, or financing. Play or scrub the timeline to compare your scenario with the same neighborhood under no added policies.</p>
         <p>As households move in and out, their incomes shape the following year’s local AMI reference, which can change the rent ceiling for set-aside homes.</p>
       </div>
+      <details class="scenario-ami">
+        <summary>Local AMI by neighborhood</summary>
+        <div id="scenario-ami-references"></div>
+        <button id="use-dynamic-ami" type="button" hidden>Use modeled AMI</button>
+      </details>
       <div class="rule"></div>
       <details class="active-summary" open><summary>Active workflow <span id="count"></span></summary><div id="mini"></div></details>
       <button id="edit" data-icon="plus">Add policy</button>
       <details class="basis" open>
         <summary>Starting conditions</summary>
-        <dl><dt>City blocks</dt><dd>3 × 3</dd><dt>Original lots</dt><dd>180</dd><dt>Housing units</dt><dd>1,000</dd><dt>Households</dt><dd>800</dd><dt>Occupancy</dt><dd>80%</dd></dl>
+        <div id="scenario-starting-fields"></div>
         <small>Illustrative model, not a forecast.</small>
       </details>
       </div>
@@ -118,10 +123,10 @@
       <div id="figures"></div>
       <details id="charts"><summary>Compare a metric</summary><select id="metric" aria-label="Graph metric"></select><div id="bars"></div><p>Both scenarios use the same scale, starting at zero.</p></details>
       <details><summary>Sources &amp; assumptions</summary>
-        <p>Synthetic geometry. Provisional Ridgewood income bands from the team. Rent starts at $1,648 and grows 8.3% a year plus demand pressure. Incomes grow 3.3%; 60 applicants arrive each year.</p>
+        <p>Synthetic geometry. Provisional Ridgewood income bands from the team. Default market rent starts at $1,648 and grows 8.3% a year plus demand pressure. Incomes grow 3.3%; 60 applicants arrive each year.</p>
         <p>Building capacity follows starting floor area and completed additions. Original households keep their modeled space until their income group loses households. New arrivals fill available space, oldest vacancies first. Gray means vacant in the model.</p>
         <p>The model keeps fractional units and households when applying percentages. Counts are rounded together for display; rates and prices use the original values. Cubes illustrate the mix, not individual apartments. Locations are illustrative, and exits are not measured evictions. Fix market rent overrides market rent from Year 0 in the scenario. The permit trigger still uses the modeled average rent.</p>
-        <p>The modeled local AMI starts at $82,400. Each year, it moves in proportion to the prior year-end median income of occupied households relative to the starting median. If the neighborhood is empty, it holds its previous value. The set-aside uses that reference for the following year.</p>
+        <p>The modeled local AMI starts at $82,400. Each year, it moves in proportion to the prior year-end median income of occupied households relative to the starting median. If the neighborhood is empty, it holds its previous value. The set-aside uses that reference for the following year. Choose Fix local AMI in the workflow to hold a custom or Census-based amount from Year 0.</p>
         <p>Click a workflow node to see its calculation. The original project describes the base model; this preview adds vertical extensions.</p>
         <a target="_blank" rel="noopener" href="https://github.com/essentiallee/SMT_finalProject_supplyDemand#readme">Model README ↗</a>
       </details>

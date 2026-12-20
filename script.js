@@ -30,8 +30,68 @@ const metrics={
  completed:['Buildings completed this year',num],approved:['Permits this year',num],pending:['In construction',num],far:['Built FAR',v=>v.toFixed(2)],area:['Floor area (m²)',num],
  original:['Original households',num],newcomers:['New households',num],vacant:['Vacant units',num]
 };
-const base=Extensions.simulate();
+const initialConditions=Object.freeze({
+ columns:SpatialModel.layout.columns,rows:SpatialModel.layout.rows,lotColumns:SpatialModel.layout.lotColumns,
+ units:HousingModel.defaults.units,occupancy:HousingModel.defaults.occupancy*100,rent:HousingModel.defaults.rent
+});
+let starting={...initialConditions};
+function startingConfig(){
+ return {units:starting.units,occupancy:starting.occupancy/100,rent:starting.rent,
+   layout:{columns:starting.columns,rows:starting.rows,lotColumns:starting.lotColumns}};
+}
+function startingLots(){
+ return starting.columns*starting.rows*starting.lotColumns*SpatialModel.layout.lotRows;
+}
+let base=Extensions.simulate({},startingConfig());
 let scenario=base, results, target=3500, scenarioPolicies={}, builder=false, timer=null;
+function startingFields(){
+ const fields=[
+   ['columns','Block columns',1,5,1,starting.columns],['rows','Block rows',1,5,1,starting.rows],
+   ['lotColumns','Lots per block row',2,12,1,starting.lotColumns],
+   ['units','Housing units',1,5000,1,starting.units],
+   ['households','Original households',0,starting.units,1,Math.round(starting.units*starting.occupancy/100)],
+   ['occupancy','Occupancy (%)',0,100,.01,Number(starting.occupancy.toFixed(2))],
+   ['rent','Starting market rent ($/mo)',1,20000,1,starting.rent]
+ ];
+ return `<p class="starting-hint">These inputs set Year 0 for both scenarios.</p>
+ <div class="starting-fields">${fields.map(([key,label,min,max,step,value])=>`<label><span>${label}</span><input type="number" min="${min}" max="${max}" step="${step}" value="${value}" data-starting="${key}"></label>`).join('')}
+ <div class="starting-lots"><span>Original lots</span><output data-original-lots>${num(startingLots())}</output></div></div>
+ <button type="button" data-reset-starting>Reset starting conditions</button>`;
+}
+function startingValue(key){
+ if(key==='households')return Math.round(starting.units*starting.occupancy/100);
+ if(key==='occupancy')return Number(starting.occupancy.toFixed(2));
+ return starting[key];
+}
+function syncStartingFields(source){
+ for(const field of document.querySelectorAll('[data-starting]')){
+   if(field.dataset.starting==='households')field.max=starting.units;
+   if(field!==source)field.value=startingValue(field.dataset.starting);
+ }
+ for(const output of document.querySelectorAll('[data-original-lots]'))output.textContent=num(startingLots());
+}
+function refreshStarting(source){
+ syncStartingFields(source);
+ base=Extensions.simulate({},startingConfig());
+ recompute(scenarioPolicies);
+}
+$('scenario-starting-fields').innerHTML=startingFields();
+document.addEventListener('input',e=>{
+ const field=e.target,key=field.dataset?.starting;
+ if(!key||!field.validity.valid||!Number.isFinite(field.valueAsNumber))return;
+ if(key==='households')starting.occupancy=field.valueAsNumber/starting.units*100;
+ else starting[key]=field.valueAsNumber;
+ refreshStarting(field);
+});
+document.addEventListener('focusout',e=>{
+ const key=e.target.dataset?.starting;
+ if(key)e.target.value=startingValue(key);
+});
+document.addEventListener('click',e=>{
+ if(!e.target.closest('[data-reset-starting]'))return;
+ starting={...initialConditions};
+ refreshStarting();
+});
 const primaryResultGroups=[
  ['Rents & value',['effectiveRent','rent','apartmentPrice']],
  ['Households & affordability',['occupancy','original','retention','newcomers','newcomerShare','exits','medianIncome','localAmi','burdened','waiting']],
@@ -117,21 +177,24 @@ const directResults={
  lots:constructionResults, trigger:constructionResults, threshold:constructionResults, chance:constructionResults,
  cap:constructionResults, lag:constructionResults,
  land:constructionResults,labor:constructionResults,materials:constructionResults,
- affordable:['protectedUnits','effectiveRent'],ami:['effectiveRent'],
+ affordable:['protectedUnits','effectiveRent'],ami:['effectiveRent'],localAmi:['localAmi','effectiveRent'],
  interest:financeResults,ltv:financeResults,mortgage:financeResults,tax:financeResults,
  subsidy:['original','newcomers','retention','exits','occupancy','burdened','waiting']
 };
 const impactAnimations=new Map();
-let impactTimer;
+let impactTimer, constructionImpact;
 function affectedResults(edits,beforePolicies,afterPolicies){
  const keys=new Set(edits.flatMap(edit=>directResults[edit]??[]));
  const usesFeasibility=[beforePolicies,afterPolicies].some(p=>p.enabled&&(p.land+p.labor+p.materials)>0);
- if(usesFeasibility&&edits.some(key=>['affordable','ami','interest','ltv','mortgage','tax'].includes(key))){
+ if(usesFeasibility&&edits.some(key=>['affordable','ami','localAmi','interest','ltv','mortgage','tax'].includes(key))){
    constructionResults.forEach(key=>keys.add(key));
  }
  return [...keys];
 }
-function flashResults(keys,before){
+function changedResults(keys,before,after){
+ return keys.filter(k=>metrics[k][1](before[k])!==metrics[k][1](after[k]));
+}
+function flashResults(keys,before,context=''){
  for(const [cell,animation] of impactAnimations){
    animation?.cancel();
    cell.classList.remove('impact-static');
@@ -143,7 +206,7 @@ function flashResults(keys,before){
    card.classList.toggle('live-affected',keys.includes(card.dataset.liveMetric));
  });
  if(!keys.length){note.hidden=true;mobileNote.hidden=true;return;}
- const changed=keys.filter(k=>metrics[k][1](before[k])!==metrics[k][1](results.scenario[k]));
+ const changed=changedResults(keys,before,results.scenario);
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  for(const key of keys){
    const cell=$('live-'+key);
@@ -162,9 +225,9 @@ function flashResults(keys,before){
  }
  const names=(changed.length?changed:keys).map(k=>resultLabels[k]??metrics[k][0]);
  const shown=names.slice(0,3).join(' · ')+(names.length>3?` · +${names.length-3} more`:'');
- note.textContent=changed.length?`Updated: ${shown}`:`Linked results: ${shown}. No change at this time.`;
+ note.textContent=context||(changed.length?`Updated: ${shown}`:`Linked results: ${shown}. No change at this time.`);
  note.hidden=false;
- mobileNote.textContent=changed.length?`Updated: ${shown}`:`Linked results: ${shown}`;
+ mobileNote.textContent=context||(changed.length?`Updated: ${shown}`:`Linked results: ${shown}`);
  mobileNote.hidden=false;
  impactTimer=setTimeout(()=>{
    note.hidden=true;
@@ -174,13 +237,68 @@ function flashResults(keys,before){
    impactAnimations.clear();
  },2400);
 }
+function findConstructionImpact(previous,next,month){
+ const compare=m=>{
+   const before=previous.at(m/12),after=next.at(m/12);
+   return changedResults(constructionResults,before,after).length?{month:m,before,after}:null;
+ };
+ const here=compare(month);
+ if(here)return here;
+ for(let m=Math.ceil((month+1)/12)*12;m<=240;m+=12){
+   const later=compare(m);
+   if(later)return later;
+ }
+ for(let m=12;m<month;m+=12){
+   const earlier=compare(m);
+   if(earlier)return earlier;
+ }
+ return null;
+}
+function constructionImpactText(){
+ if(!constructionImpact)return '';
+ const {change}=constructionImpact;
+ const month=Number($('timeline').value);
+ if(!change)return 'No construction totals changed over 20 years with these settings.';
+ const fields=changedResults(constructionResults,change.before,change.after);
+ const key=fields[0];
+ const [label,format]=metrics[key];
+ const year=Math.floor(change.month/12);
+ const time=change.month%12?`Year ${year}, month ${change.month%12}`:`Year ${year}`;
+ const prefix=change.month===month?'':change.month>month?'Next change · ':'Earlier change · ';
+ return `${prefix}${time}: ${label} ${format(change.before[key])} → ${format(change.after[key])}.`;
+}
+function showConstructionFeedback(snapshot){
+ const status=$('construction-at-time');
+ if(!status||!snapshot)return;
+ const year=Math.floor(snapshot.year);
+ status.textContent=year===0?'The first permit draw is at the end of Year 1.':
+   `Year ${year}: ${num(snapshot.approved)} permitted · ${num(snapshot.pending)} in progress · ${num(snapshot.completed)} completed.`;
+ const output=$('construction-impact'),jump=$('construction-jump');
+ const message=constructionImpactText();
+ if(output.textContent!==message)output.textContent=message;
+ output.hidden=!message;
+ const change=constructionImpact?.change;
+ jump.hidden=!change||change.month===Number($('timeline').value);
+ jump.onclick=()=>{
+   $('timeline').value=change.month;
+   play(false);
+   flashResults(constructionResults,change.before);
+ };
+}
 function recompute(p,edits=[]){
+ const previousRun=scenario;
  const before=results?.scenario;
  const beforePolicies=scenarioPolicies;
  scenarioPolicies=p;
- scenario=Extensions.simulate({...p,fixedRent:$('rent-lock').checked?target:undefined});
+ scenario=Extensions.simulate({...p,fixedRent:$('rent-lock').checked?target:undefined},startingConfig());
+ const keys=affectedResults(edits,beforePolicies,p);
+ const constructionEdit=keys.some(key=>constructionResults.includes(key));
+ if(constructionEdit){
+   const month=Number($('timeline').value);
+   constructionImpact={change:findConstructionImpact(previousRun,scenario,month)};
+ }else constructionImpact=null;
  rentPlot();render();
- if(before&&edits.length)flashResults(affectedResults(edits,beforePolicies,p),before);
+ if(before&&edits.length)flashResults(keys,before,constructionEdit?constructionImpactText():'');
 }
 $('rent-lock').onchange=()=>recompute(scenarioPolicies);
 $('target').onchange=()=>{

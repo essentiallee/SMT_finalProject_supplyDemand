@@ -38,7 +38,8 @@ const HousingModel = (() => {
       return incomes.at(-1)*(1+c.incomeGrowth)**year;
     }
     const startingMedian=medianIncome(0);
-    let localAmi=c.localAmiBase;
+    const fixedLocalAmi=Number.isFinite(policies.fixedLocalAmi)&&policies.fixedLocalAmi>0?policies.fixedLocalAmi:null;
+    let localAmi=fixedLocalAmi??c.localAmiBase;
     const entrantShares = [0, .02, .08, .25, .35, .30];
     let units = c.units, rent = policies.fixedRent ?? c.rent, cumulativeArrivals = 0;
     const capacity = c.units*(1+(policies.density || 0)/100);
@@ -61,7 +62,7 @@ const HousingModel = (() => {
       const interestRate=policies.interest ?? c.marketInterest;
       const valuation=apartmentValuation(effectiveRent,occupied/units,interestRate,c);
       return {...valuation, ...(plan && plan.stats()), interestRate, year, units, rent, effectiveRent, localAmi, protectedRent, medianIncome:medianIncome(year), original:sum(original), newcomers:sum(newcomers),
-        retention:sum(original)/initialOriginal*100, occupied, occupancy:occupied/units*100,
+        retention:initialOriginal?sum(original)/initialOriginal*100:0, occupied, occupancy:occupied/units*100,
         newcomerShare:occupied ? sum(newcomers)/occupied*100 : 0,
         burdened:occupied ? burdened/occupied*100 : 0, waiting:sum(waiting), cumulativeArrivals,
         demandRatio:(occupied+sum(waiting))/units, premium:premium*100,
@@ -72,7 +73,7 @@ const HousingModel = (() => {
     for(let month=1;month<=240;month++) {
       const year=month/12;
       // The prior year's final household mix sets the following year's reference.
-      if(month>1&&month%12===1){
+      if(fixedLocalAmi===null&&month>1&&month%12===1){
         const priorMedian=medianIncome((month-1)/12);
         if(priorMedian!==null&&startingMedian)localAmi=c.localAmiBase*priorMedian/startingMedian;
       }
